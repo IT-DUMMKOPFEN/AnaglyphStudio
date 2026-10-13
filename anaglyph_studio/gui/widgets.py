@@ -1,4 +1,4 @@
-"""Eigene Bedienelemente: Vorschau-Kacheln, Drop-Bereich, Karten, Schieberegler."""
+"""Custom widgets: preview tiles, drop area, cards, sliders."""
 from __future__ import annotations
 
 import cv2
@@ -19,7 +19,7 @@ def to_qimage(bgr: np.ndarray) -> QImage:
 
 # ---------------------------------------------------------------------------
 class Card(QFrame):
-    """Abgerundete Fläche mit Titel."""
+    """Rounded panel with a title."""
 
     def __init__(self, title: str, parent=None):
         super().__init__(parent)
@@ -46,7 +46,7 @@ class Card(QFrame):
 
 
 class ValueSlider(QWidget):
-    """Schieberegler mit Wertanzeige rechts."""
+    """Slider with a value display on the right."""
     valueChanged = Signal(int)
 
     def __init__(self, minimum: int, maximum: int, value: int, formatter, parent=None):
@@ -84,7 +84,7 @@ class ValueSlider(QWidget):
 
 # ---------------------------------------------------------------------------
 class DropZone(QFrame):
-    """Bereich zum Hineinziehen oder Auswählen einer Datei."""
+    """Area for dropping or choosing a file."""
     fileDropped = Signal(str)
     browseRequested = Signal()
 
@@ -96,13 +96,13 @@ class DropZone(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 16, 14, 16)
         lay.setSpacing(6)
-        title = QLabel("Datei hierher ziehen")
+        title = QLabel("Drag a file here")
         title.setObjectName("DropTitle")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sub = QLabel("Videos: MP4 · MOV · MKV · AVI\nBilder: JPG · PNG · BMP · TIFF · WEBP")
+        sub = QLabel("Videos: MP4 · MOV · MKV · AVI\nImages: JPG · PNG · BMP · TIFF · WEBP")
         sub.setObjectName("Hint")
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        btn = QPushButton("Datei auswählen …")
+        btn = QPushButton("Choose file …")
         btn.clicked.connect(self.browseRequested)
         row = QHBoxLayout()
         row.addStretch(1)
@@ -186,14 +186,14 @@ class PreviewTile(QWidget):
         else:
             p.setPen(QColor(style.MUTED))
             flags = Qt.AlignmentFlag.AlignCenter.value | Qt.TextFlag.TextWordWrap.value
-            p.drawText(r.adjusted(20, 20, -20, -20), flags, self.message or "Keine Vorschau")
+            p.drawText(r.adjusted(20, 20, -20, -20), flags, self.message or "No preview")
         p.setPen(QPen(QColor(style.BORDER), 1))
         p.drawPath(path)
         p.end()
 
 
 class PreviewArea(QWidget):
-    """Ein großes Bild oder ein 2×2-Raster. Klick auf eine Kachel vergrößert sie."""
+    """One large image or a 2×2 grid. Clicking a tile enlarges it."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -205,7 +205,7 @@ class PreviewArea(QWidget):
             t.clicked.connect(lambda i=i: self._toggle(i))
         self.items: list[tuple[QImage | None, str]] = []
         self.focused: int | None = None
-        self.message = "Öffne ein Bild oder Video, um hier die 3D-Vorschau zu sehen."
+        self.message = "Open an image or video to see the 3D preview here."
         self._relayout()
 
     def set_message(self, text: str):
@@ -243,17 +243,17 @@ class PreviewArea(QWidget):
             img, cap = self.items[self.focused]
             t = self.tiles[0]
             t.set_content(img, cap, self.message)
-            t.setToolTip("Klicken für alle Vorschaubilder")
+            t.setToolTip("Click to show all preview frames")
             self.grid.addWidget(t, 0, 0)
             t.show()
             return
-        # Normale Anordnung
+        # normal layout
         n = len(self.items)
         positions = [(0, 0)] if n == 1 else [(i // 2, i % 2) for i in range(n)]
         for i, (img, cap) in enumerate(self.items[:4]):
             t = self.tiles[i]
             t.set_content(img, cap, self.message)
-            t.setToolTip("Klicken zum Vergrößern" if n > 1 else "")
+            t.setToolTip("Click to enlarge" if n > 1 else "")
             self.grid.addWidget(t, *positions[i])
             t.show()
         rows = 1 if n == 1 else (n + 1) // 2
@@ -264,7 +264,7 @@ class PreviewArea(QWidget):
 
 
 class Notice(QFrame):
-    """Hinweisbox mit Text und optionalen Knöpfen (z.B. KI-Modell laden)."""
+    """Notice box with text and optional buttons (e.g. load AI model)."""
 
     def __init__(self, parent=None):
         super().__init__(parent)

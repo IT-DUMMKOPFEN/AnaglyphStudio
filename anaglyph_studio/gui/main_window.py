@@ -1,4 +1,4 @@
-"""Hauptfenster von Anaglyph Studio."""
+"""Main window of Anaglyph Studio."""
 from __future__ import annotations
 
 import json
@@ -21,42 +21,42 @@ from .widgets import Card, DropZone, Notice, PreviewArea, ValueSlider, to_qimage
 from .workers import ExportWorker, LoadWorker, ModelWorker, PreviewWorker
 
 SOURCE_ITEMS = [
-    ("2D – normales Bild oder Video", SOURCE_2D),
-    ("3D Side-by-Side (links | rechts)", SOURCE_SBS),
-    ("3D Side-by-Side gekreuzt (rechts | links)", SOURCE_SBS_CROSS),
-    ("3D Over/Under (oben = links)", SOURCE_OU),
+    ("2D – regular image or video", SOURCE_2D),
+    ("3D side-by-side (left | right)", SOURCE_SBS),
+    ("3D side-by-side crossed (right | left)", SOURCE_SBS_CROSS),
+    ("3D over/under (top = left)", SOURCE_OU),
 ]
 METHOD_ITEMS = [
-    ("Perspektive – schnell", DEPTH_PERSPECTIVE),
-    ("KI-Tiefe (MiDaS) – beste Qualität", DEPTH_AI),
-    ("Klassischer Versatz – wie Photoshop", DEPTH_CLASSIC),
+    ("Perspective – fast", DEPTH_PERSPECTIVE),
+    ("AI depth (MiDaS) – best quality", DEPTH_AI),
+    ("Classic offset – like Photoshop", DEPTH_CLASSIC),
 ]
 GLASSES_ITEMS = [
-    ("Rot / Cyan (Standard)", GLASSES_RED_CYAN),
-    ("Rot / Blau", GLASSES_RED_BLUE),
-    ("Rot / Grün", GLASSES_RED_GREEN),
+    ("Red / Cyan (standard)", GLASSES_RED_CYAN),
+    ("Red / Blue", GLASSES_RED_BLUE),
+    ("Red / Green", GLASSES_RED_GREEN),
 ]
 COLOR_ITEMS = [
-    ("Halbfarbe – ausgewogen", COLOR_HALF),
-    ("Dubois – wenig Geisterbilder", COLOR_DUBOIS),
-    ("Farbe – volle Farben", COLOR_FULL),
-    ("Optimiert – sehr ruhig", COLOR_OPTIMIZED),
-    ("Graustufen – beste Trennung", COLOR_GRAY),
+    ("Half-color – balanced", COLOR_HALF),
+    ("Dubois – least ghosting", COLOR_DUBOIS),
+    ("Color – full colors", COLOR_FULL),
+    ("Optimized – very calm", COLOR_OPTIMIZED),
+    ("Grayscale – best separation", COLOR_GRAY),
 ]
 RES_ITEMS = [
-    ("Original (mind. 720p)", "original"),
+    ("Original (min. 720p)", "original"),
     ("720p – HD", "720p"),
     ("1080p – Full HD", "1080p"),
     ("2K – 1440p", "2k"),
     ("4K – 2160p UHD", "4k"),
 ]
 QUALITY_ITEMS = [
-    ("Hoch (empfohlen)", "high"),
-    ("Maximal", "max"),
+    ("High (recommended)", "high"),
+    ("Maximum", "max"),
     ("Standard", "standard"),
-    ("Klein", "small"),
+    ("Small", "small"),
 ]
-IMAGE_FORMATS = [("PNG (verlustfrei)", "png"), ("JPG (klein)", "jpg")]
+IMAGE_FORMATS = [("PNG (lossless)", "png"), ("JPG (small)", "jpg")]
 
 
 def _combo(items) -> QComboBox:
@@ -75,8 +75,8 @@ def _select(combo: QComboBox, data) -> None:
         combo.setCurrentIndex(i)
 
 
-def _de(v: float, digits: int = 1) -> str:
-    return f"{v:.{digits}f}".replace(".", ",")
+def _num(v: float, digits: int = 1) -> str:
+    return f"{v:.{digits}f}"
 
 
 class MainWindow(QMainWindow):
@@ -155,19 +155,19 @@ class MainWindow(QMainWindow):
         col.setSpacing(0)
         t = QLabel(APP_NAME)
         t.setObjectName("AppTitle")
-        s = QLabel(f"3D-Bilder und -Videos für die Rot-Cyan-Brille · von {PUBLISHER}")
+        s = QLabel(f"3D images and videos for red-cyan glasses · by {PUBLISHER}")
         s.setObjectName("AppSubtitle")
         col.addWidget(t)
         col.addWidget(s)
         lay.addLayout(col)
         lay.addStretch(1)
-        self.btn_help = QPushButton("Hilfe")
+        self.btn_help = QPushButton("Help")
         self.btn_help.setObjectName("Flat")
-        self.btn_help.setToolTip("Anleitung und Grundlagen (F1)")
+        self.btn_help.setToolTip("Guide and basics (F1)")
         self.btn_help.clicked.connect(self.show_help)
         self.btn_info = QPushButton("Info")
         self.btn_info.setObjectName("Flat")
-        self.btn_info.setToolTip("Über das Programm, Lizenz und Codecs")
+        self.btn_info.setToolTip("About the program, license and codecs")
         self.btn_info.clicked.connect(self.show_info)
         lay.addWidget(self.btn_help)
         lay.addWidget(self.btn_info)
@@ -185,13 +185,13 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(16, 16, 10, 16)
         lay.setSpacing(12)
 
-        # --- Quelle
-        c = Card("Quelle")
+        # --- Source
+        c = Card("Source")
         self.drop = DropZone()
         self.drop.fileDropped.connect(self.open_file)
         self.drop.browseRequested.connect(self.browse)
         c.body.addWidget(self.drop)
-        self.lbl_file = QLabel("Noch keine Datei geöffnet")
+        self.lbl_file = QLabel("No file opened yet")
         self.lbl_file.setObjectName("FileName")
         self.lbl_file.setWordWrap(True)
         self.lbl_fileinfo = QLabel("")
@@ -200,19 +200,19 @@ class MainWindow(QMainWindow):
         c.body.addWidget(self.lbl_file)
         c.body.addWidget(self.lbl_fileinfo)
         self.cb_source = _combo(SOURCE_ITEMS)
-        c.add_field("Art der Quelle", self.cb_source)
+        c.add_field("Type of source", self.cb_source)
         lay.addWidget(c)
 
         # --- 3D
-        c = Card("3D-Einstellungen")
+        c = Card("3D settings")
         self.cb_method = _combo(METHOD_ITEMS)
-        self.lbl_method = c.add_field("3D-Methode", self.cb_method)
+        self.lbl_method = c.add_field("3D method", self.cb_method)
         self.ai_notice = Notice()
         self.ai_notice.text.setText(
-            "Für die KI-Tiefe wird einmalig das Modell MiDaS benötigt (ca. 65 MB). "
-            "Es wird lokal gespeichert, danach läuft alles offline.")
-        self.btn_ai_dl = self.ai_notice.add_button("Modell herunterladen", primary=True)
-        self.btn_ai_file = self.ai_notice.add_button("Modelldatei wählen …")
+            "AI depth needs the MiDaS model once (approx. 65 MB). "
+            "It is stored locally – after that everything runs offline.")
+        self.btn_ai_dl = self.ai_notice.add_button("Download model", primary=True)
+        self.btn_ai_file = self.ai_notice.add_button("Choose model file …")
         self.ai_progress = QProgressBar()
         self.ai_progress.setTextVisible(False)
         self.ai_progress.hide()
@@ -223,44 +223,44 @@ class MainWindow(QMainWindow):
         c.body.addWidget(self.ai_notice)
 
         self.sl_strength = ValueSlider(0, 80, 25, self._fmt_strength)
-        c.add_field("Tiefe (Versatz)", self.sl_strength,
-                    "Wie stark der räumliche Effekt ist. Empfohlen: 1,5 – 3 %.")
+        c.add_field("Depth (offset)", self.sl_strength,
+                    "How strong the 3D effect is. Recommended: 1.5 – 3 %.")
         self.sl_plane = ValueSlider(-100, 100, 20, self._fmt_plane)
         self.lbl_plane_hint = QLabel()
-        c.add_field("Bildschirmebene", self.sl_plane)
+        c.add_field("Screen plane", self.sl_plane)
         self.lbl_plane_hint.setObjectName("Hint")
         self.lbl_plane_hint.setWordWrap(True)
         c.body.addWidget(self.lbl_plane_hint)
         self.cb_glasses = _combo(GLASSES_ITEMS)
-        c.add_field("Brille", self.cb_glasses)
+        c.add_field("Glasses", self.cb_glasses)
         self.cb_color = _combo(COLOR_ITEMS)
-        self.lbl_color = c.add_field("Farbmodus", self.cb_color)
+        self.lbl_color = c.add_field("Color mode", self.cb_color)
         c.body.addSpacing(4)
-        self.chk_swap = QCheckBox("Augen tauschen (links ↔ rechts)")
-        self.chk_crop = QCheckBox("Ränder sauber beschneiden")
+        self.chk_swap = QCheckBox("Swap eyes (left ↔ right)")
+        self.chk_crop = QCheckBox("Crop edges cleanly")
         self.chk_crop.setChecked(True)
-        self.chk_crop.setToolTip("Schneidet die durch den Versatz entstehenden Randstreifen ab.")
+        self.chk_crop.setToolTip("Removes the edge strips created by the offset.")
         c.body.addWidget(self.chk_swap)
         c.body.addWidget(self.chk_crop)
         lay.addWidget(c)
 
-        # --- Ausgabe
-        c = Card("Ausgabe")
+        # --- Output
+        c = Card("Output")
         self.cb_res = _combo(RES_ITEMS)
         _select(self.cb_res, "1080p")
-        c.add_field("Auflösung", self.cb_res)
+        c.add_field("Resolution", self.cb_res)
         self.cb_format = _combo([(v["label"], k) for k, v in media.CONTAINERS.items()])
         self.lbl_format = c.add_field("Format", self.cb_format)
         self.cb_codec = _combo([])
-        self.lbl_codec = c.add_field("Video-Codec", self.cb_codec)
+        self.lbl_codec = c.add_field("Video codec", self.cb_codec)
         self.cb_quality = _combo(QUALITY_ITEMS)
-        self.lbl_quality = c.add_field("Qualität", self.cb_quality)
+        self.lbl_quality = c.add_field("Quality", self.cb_quality)
         c.body.addSpacing(4)
-        self.chk_audio = QCheckBox("Ton übernehmen")
+        self.chk_audio = QCheckBox("Keep audio")
         self.chk_audio.setChecked(True)
-        self.chk_444 = QCheckBox("Volle Farbauflösung 4:4:4")
-        self.chk_444.setToolTip("Sauberere Rot/Cyan-Kanten, aber größere Dateien und\n"
-                                "nicht jeder Player kann das abspielen.")
+        self.chk_444 = QCheckBox("Full color resolution 4:4:4")
+        self.chk_444.setToolTip("Cleaner red/cyan edges, but larger files and\n"
+                                "not every player can play it.")
         c.body.addWidget(self.chk_audio)
         c.body.addWidget(self.chk_444)
         self.lbl_output = QLabel("")
@@ -293,7 +293,7 @@ class MainWindow(QMainWindow):
         lay.setSpacing(10)
         top = QHBoxLayout()
         top.setSpacing(6)
-        t = QLabel("Vorschau")
+        t = QLabel("Preview")
         t.setObjectName("PreviewTitle")
         top.addWidget(t)
         self.lbl_busy = QLabel("")
@@ -303,7 +303,7 @@ class MainWindow(QMainWindow):
         top.addStretch(1)
         self.view_group = QButtonGroup(self)
         self.view_group.setExclusive(True)
-        for text, mode in (("3D", "anaglyph"), ("Tiefenkarte", "depth"), ("Original", "original")):
+        for text, mode in (("3D", "anaglyph"), ("Depth map", "depth"), ("Original", "original")):
             b = QPushButton(text)
             b.setObjectName("Segment")
             b.setCheckable(True)
@@ -313,15 +313,15 @@ class MainWindow(QMainWindow):
             top.addWidget(b)
         self.view_group.buttonClicked.connect(self._on_view)
         top.addSpacing(8)
-        self.btn_refresh = QPushButton("Aktualisieren")
-        self.btn_refresh.setToolTip("Vorschau neu berechnen (F5)")
+        self.btn_refresh = QPushButton("Refresh")
+        self.btn_refresh.setToolTip("Recalculate the preview (F5)")
         self.btn_refresh.clicked.connect(lambda: self.run_preview(force=True))
         top.addWidget(self.btn_refresh)
         lay.addLayout(top)
         self.preview = PreviewArea()
         lay.addWidget(self.preview, 1)
-        hint = QLabel("Brille aufsetzen: Rot links, Cyan rechts. Bei Videos zeigt die Vorschau vier Stellen "
-                      "aus dem Film – ein Klick vergrößert ein Bild.")
+        hint = QLabel("Put on your glasses: red on the left, cyan on the right. For videos the preview shows four "
+                      "points in the film – click a frame to enlarge it.")
         hint.setObjectName("Hint")
         hint.setWordWrap(True)
         lay.addWidget(hint)
@@ -333,7 +333,7 @@ class MainWindow(QMainWindow):
         lay = QHBoxLayout(b)
         lay.setContentsMargins(18, 10, 16, 10)
         lay.setSpacing(12)
-        self.lbl_status = QLabel("Bereit. Öffne ein Bild oder Video.")
+        self.lbl_status = QLabel("Ready. Open an image or video.")
         self.lbl_status.setObjectName("Status")
         lay.addWidget(self.lbl_status, 1)
         self.progress = QProgressBar()
@@ -342,11 +342,11 @@ class MainWindow(QMainWindow):
         self.progress.setTextVisible(False)
         self.progress.hide()
         lay.addWidget(self.progress)
-        self.btn_cancel = QPushButton("Abbrechen")
+        self.btn_cancel = QPushButton("Cancel")
         self.btn_cancel.clicked.connect(self.cancel_export)
         self.btn_cancel.hide()
         lay.addWidget(self.btn_cancel)
-        self.btn_export = QPushButton("Exportieren …")
+        self.btn_export = QPushButton("Export …")
         self.btn_export.setObjectName("Primary")
         self.btn_export.setEnabled(False)
         self.btn_export.clicked.connect(self.export)
@@ -354,14 +354,14 @@ class MainWindow(QMainWindow):
         return b
 
     def _build_actions(self):
-        for text, key, slot in (("Öffnen", QKeySequence.StandardKey.Open, self.browse),
-                                ("Exportieren", QKeySequence("Ctrl+E"), self.export),
-                                ("Vorschau", QKeySequence("F5"), lambda: self.run_preview(force=True))):
+        for text, key, slot in (("Open", QKeySequence.StandardKey.Open, self.browse),
+                                ("Export", QKeySequence("Ctrl+E"), self.export),
+                                ("Preview", QKeySequence("F5"), lambda: self.run_preview(force=True))):
             a = QAction(text, self)
             a.setShortcut(key)
             a.triggered.connect(slot)
             self.addAction(a)
-        f1 = QAction("Hilfe F1", self)
+        f1 = QAction("Help F1", self)
         f1.setShortcut(QKeySequence("F1"))
         f1.triggered.connect(self.show_help)
         self.addAction(f1)
@@ -377,17 +377,17 @@ class MainWindow(QMainWindow):
 
     def _fmt_strength(self, v: int) -> str:
         if getattr(self, "_updating", True) and not hasattr(self, "cb_res"):
-            return f"{_de(v / 10)} %"
+            return f"{_num(v / 10)} %"
         px = int(round(v / 1000.0 * self._out_width()))
-        return f"{_de(v / 10)} % · {px} px"
+        return f"{_num(v / 10)} % · {px} px"
 
     @staticmethod
     def _fmt_plane(v: int) -> str:
         if v == 0:
-            return "0 · Mitte"
-        return f"{v:+d} · {'hinten' if v > 0 else 'vorn'}"
+            return "0 · center"
+        return f"{v:+d} · {'back' if v > 0 else 'front'}"
 
-    # ------------------------------------------------------------ Einstellungen
+    # ------------------------------------------------------------ Settings
     def current_settings(self) -> Settings:
         return Settings(
             source_type=self.cb_source.currentData(),
@@ -423,7 +423,7 @@ class MainWindow(QMainWindow):
         self.schedule_preview()
 
     def _update_dependent(self):
-        """Abhängigkeiten zwischen den Einstellungen aktualisieren."""
+        """Update the dependencies between the settings."""
         self._updating = True
         try:
             src = self.cb_source.currentData()
@@ -437,26 +437,26 @@ class MainWindow(QMainWindow):
             self.cb_color.setEnabled(self.cb_glasses.currentData() == GLASSES_RED_CYAN)
             self.lbl_color.setEnabled(self.cb_color.isEnabled())
             if stereo:
-                self.lbl_plane_hint.setText("Verschiebt die beiden Ansichten gegeneinander. "
-                                            "0 = Original, + = Bild nach hinten, − = nach vorn.")
+                self.lbl_plane_hint.setText("Shifts the two views against each other. "
+                                            "0 = original, + = picture moves back, − = moves forward.")
             elif method == DEPTH_CLASSIC:
-                self.lbl_plane_hint.setText("Das ganze Bild wird als eine Ebene verschoben. "
-                                            "Höhere Werte legen es weiter hinter den Bildschirm.")
+                self.lbl_plane_hint.setText("The whole picture is shifted as one plane. "
+                                            "Higher values place it further behind the screen.")
             else:
-                self.lbl_plane_hint.setText("Welche Tiefe genau auf dem Bildschirm liegt. "
-                                            "+ = Bild liegt dahinter (angenehm), − = kommt heraus.")
+                self.lbl_plane_hint.setText("Which depth lies exactly on the screen. "
+                                            "+ = picture lies behind it (comfortable), − = pops out.")
             self.ai_notice.setVisible(not stereo and method == DEPTH_AI and self.ai is None)
             if not stereo and method == DEPTH_AI and self.ai is None and depth_ai.model_available() \
                     and self.model_worker is None:
                 QTimer.singleShot(0, lambda: self.start_model("load"))
 
-            # Ausgabe
+            # Output
             is_img = self._is_image()
             for w in self.video_only:
                 w.setVisible(not is_img)
-            self.cb_res.setItemText(0, "Original" if is_img else "Original (mind. 720p)")
+            self.cb_res.setItemText(0, "Original" if is_img else "Original (min. 720p)")
             if is_img:
-                self.lbl_format.setText("Bildformat")
+                self.lbl_format.setText("Image format")
             else:
                 self.lbl_format.setText("Format")
                 cont = self.cb_format.currentData()
@@ -471,7 +471,7 @@ class MainWindow(QMainWindow):
                 lossless = codec == "ffv1"
                 self.cb_quality.setEnabled(codec in ("h264", "h265"))
                 self.chk_444.setEnabled(not lossless)
-                self.chk_444.setText("Volle Farbauflösung 4:4:4" + (" (immer bei FFV1)" if lossless else
+                self.chk_444.setText("Full color resolution 4:4:4" + (" (always with FFV1)" if lossless else
                                      " (ProRes 4444)" if codec == "prores" else ""))
                 self.chk_audio.setEnabled(bool(self.info is None or self.info.has_audio))
             self._update_output_label()
@@ -486,16 +486,16 @@ class MainWindow(QMainWindow):
         s = self.current_settings()
         w, h = media.output_size_for(self.info, s)
         if self.info.kind == "image":
-            self.lbl_output.setText(f"Ergebnis: {w} × {h} px · {s.image_format.upper()}")
+            self.lbl_output.setText(f"Result: {w} × {h} px · {s.image_format.upper()}")
             return
-        txt = f"Ergebnis: {w} × {h} px · {_de(self.info.fps_float, 3).rstrip('0').rstrip(',')} fps (wie Quelle)"
+        txt = f"Result: {w} × {h} px · {_num(self.info.fps_float, 3).rstrip('0').rstrip('.')} fps (same as source)"
         if min(self.info.width, self.info.height) < 720 and s.resolution == "original":
-            txt += "\nQuelle kleiner als 720p – wird auf 720p hochskaliert."
+            txt += "\nSource is smaller than 720p – it will be upscaled to 720p."
         if s.keep_audio and not self.info.has_audio:
-            txt += "\nDie Quelle hat keine Tonspur."
+            txt += "\nThe source has no audio track."
         self.lbl_output.setText(txt)
 
-    # ------------------------------------------------------------ Datei laden
+    # ------------------------------------------------------------ Loading files
     def browse(self):
         if self._busy():
             return
@@ -504,8 +504,8 @@ class MainWindow(QMainWindow):
         vids = " ".join(f"*{e}" for e in sorted(media.VIDEO_EXTENSIONS))
         imgs = " ".join(f"*{e}" for e in sorted(media.IMAGE_EXTENSIONS))
         path, _ = QFileDialog.getOpenFileName(
-            self, "Bild oder Video öffnen", start,
-            f"Bilder und Videos ({exts});;Videos ({vids});;Bilder ({imgs});;Alle Dateien (*)")
+            self, "Open image or video", start,
+            f"Images and videos ({exts});;Videos ({vids});;Images ({imgs});;All files (*)")
         if path:
             self.open_file(path)
 
@@ -523,14 +523,14 @@ class MainWindow(QMainWindow):
             return
         if not (media.is_video(path) or media.is_image(path)):
             QMessageBox.warning(self, APP_NAME,
-                                "Dieses Dateiformat wird nicht unterstützt.\n\n"
-                                "Videos: MP4, MOV, MKV, AVI\nBilder: JPG, PNG, BMP, TIFF, WEBP")
+                                "This file format is not supported.\n\n"
+                                "Videos: MP4, MOV, MKV, AVI\nImages: JPG, PNG, BMP, TIFF, WEBP")
             return
         self.store.setValue("last_dir", str(Path(path).parent))
         self.loading = True
         self.btn_export.setEnabled(False)
-        self.lbl_status.setText(f"Lade „{Path(path).name}“ …")
-        self.preview.set_message("Datei wird geladen …")
+        self.lbl_status.setText(f"Loading “{Path(path).name}” …")
+        self.preview.set_message("Loading file …")
         w = LoadWorker(path, self)
         w.loaded.connect(self._on_loaded)
         w.failed.connect(self._on_load_failed)
@@ -546,13 +546,13 @@ class MainWindow(QMainWindow):
         name = Path(info.path).name
         self.lbl_file.setText(name)
         if info.kind == "image":
-            self.lbl_fileinfo.setText(f"Bild · {info.width} × {info.height} px")
+            self.lbl_fileinfo.setText(f"Image · {info.width} × {info.height} px")
         else:
-            audio = f"Ton: {info.acodec.upper()}" if info.has_audio else "kein Ton"
+            audio = f"Audio: {info.acodec.upper()}" if info.has_audio else "no audio"
             self.lbl_fileinfo.setText(
-                f"Video · {info.width} × {info.height} · {_de(info.fps_float, 3).rstrip('0').rstrip(',')} fps"
+                f"Video · {info.width} × {info.height} · {_num(info.fps_float, 3).rstrip('0').rstrip('.')} fps"
                 f" · {media.format_time(info.duration)} · {info.vcodec.upper()} · {audio}")
-        # Bildformat-/Container-Auswahl je nach Dateityp
+        # Image format / container choice depending on the file type
         self._updating = True
         self.cb_format.clear()
         if info.kind == "image":
@@ -563,12 +563,12 @@ class MainWindow(QMainWindow):
             for k, v in media.CONTAINERS.items():
                 self.cb_format.addItem(v["label"], k)
             _select(self.cb_format, self.store.value("container", "mp4"))
-        # Sehr breite Videos sind fast immer Full-Side-by-Side
+        # Very wide videos are almost always full side-by-side
         if info.width / max(1, info.height) >= 3.0 and self.cb_source.currentData() == SOURCE_2D:
             _select(self.cb_source, SOURCE_SBS)
-            self.lbl_status.setText("Sehr breites Bild erkannt – Quelle auf „Side-by-Side“ gesetzt.")
+            self.lbl_status.setText("Very wide picture detected – source set to “side-by-side”.")
         else:
-            self.lbl_status.setText(f"„{name}“ geladen.")
+            self.lbl_status.setText(f"“{name}” loaded.")
         self._updating = False
         self._update_dependent()
         self.btn_export.setEnabled(True)
@@ -576,12 +576,12 @@ class MainWindow(QMainWindow):
 
     def _on_load_failed(self, msg: str):
         self.loading = False
-        self.lbl_status.setText("Datei konnte nicht geladen werden.")
-        self.preview.set_message("Datei konnte nicht geladen werden.")
+        self.lbl_status.setText("The file could not be loaded.")
+        self.preview.set_message("The file could not be loaded.")
         self.btn_export.setEnabled(self.info is not None)
         QMessageBox.critical(self, APP_NAME, msg)
 
-    # ------------------------------------------------------------ Vorschau
+    # ------------------------------------------------------------ Preview
     def _on_view(self, btn):
         self.view_mode = btn.property("mode")
         self.run_preview(force=True)
@@ -600,9 +600,9 @@ class MainWindow(QMainWindow):
         self.preview_running = True
         self.preview_token += 1
         s = self.current_settings()
-        busy_text = "KI berechnet Tiefe …" if (s.depth_method == DEPTH_AI and self.ai and
+        busy_text = "AI is calculating depth …" if (s.depth_method == DEPTH_AI and self.ai and
                                               not any(k[0] == self.file_gen for k in self.depth_cache)) \
-            else "berechne …"
+            else "calculating …"
         self.lbl_busy.setText(busy_text)
         w = PreviewWorker(self.preview_token, self.info, self.frames, s, self.view_mode,
                           self.depth_cache, self.file_gen, self.ai, self)
@@ -619,14 +619,14 @@ class MainWindow(QMainWindow):
         items = [(to_qimage(img) if img is not None else None, cap) for img, cap in results]
         msg = ""
         if any(img is None for img, _ in items):
-            msg = "Keine Tiefenkarte – bei „Klassischer Versatz“ und 3D-Quellen wird keine Tiefe berechnet."
+            msg = "No depth map – no depth is calculated for “Classic offset” and 3D sources."
         self.preview.set_items(items, msg)
         if note:
             self.lbl_status.setText(note)
 
     def _on_preview_failed(self, token: int, msg: str):
         if token == self.preview_token:
-            self.preview.set_message("Vorschau-Fehler:\n" + msg)
+            self.preview.set_message("Preview error:\n" + msg)
 
     def _on_preview_finished(self):
         self.preview_running = False
@@ -634,10 +634,10 @@ class MainWindow(QMainWindow):
         if self.preview_pending:
             self.run_preview()
 
-    # ------------------------------------------------------------ KI-Modell
+    # ------------------------------------------------------------ AI model
     def choose_model_file(self):
-        path, _ = QFileDialog.getOpenFileName(self, "MiDaS-Modell (ONNX) wählen", str(Path.home()),
-                                              "ONNX-Modell (*.onnx)")
+        path, _ = QFileDialog.getOpenFileName(self, "Choose MiDaS model (ONNX)", str(Path.home()),
+                                              "ONNX model (*.onnx)")
         if path:
             self.start_model("file", path)
 
@@ -649,9 +649,9 @@ class MainWindow(QMainWindow):
         if mode == "download":
             self.ai_progress.setRange(0, 0)
             self.ai_progress.show()
-            self.lbl_status.setText("KI-Modell wird heruntergeladen …")
+            self.lbl_status.setText("Downloading AI model …")
         else:
-            self.lbl_status.setText("KI-Modell wird geladen …")
+            self.lbl_status.setText("Loading AI model …")
         w = ModelWorker(mode, local_file, self)
         w.progress.connect(self._on_model_progress)
         w.ready.connect(self._on_model_ready)
@@ -665,21 +665,20 @@ class MainWindow(QMainWindow):
         if total > 0:
             self.ai_progress.setRange(0, 1000)
             self.ai_progress.setValue(int(done * 1000 / total))
-            self.lbl_status.setText(f"KI-Modell wird heruntergeladen … {done / 1e6:.0f} von {total / 1e6:.0f} MB")
+            self.lbl_status.setText(f"Downloading AI model … {done / 1e6:.0f} of {total / 1e6:.0f} MB")
 
     def _on_model_ready(self, ai):
         self.ai = ai
-        self.lbl_status.setText(f"KI-Tiefe bereit ({depth_ai.MODEL_INFO}).")
+        self.lbl_status.setText(f"AI depth ready ({depth_ai.MODEL_INFO}).")
         self._update_dependent()
         self.schedule_preview(0)
 
     def _on_model_failed(self, msg: str):
-        self.lbl_status.setText("KI-Modell nicht verfügbar.")
+        self.lbl_status.setText("AI model not available.")
         QMessageBox.warning(self, APP_NAME,
-                            "Das KI-Modell konnte nicht geladen werden.\n\n" + msg +
-                            "\n\nAlternativ kannst du die Datei „model-small.onnx“ von der MiDaS-Projektseite "
-                            "(github.com/isl-org/MiDaS, Release v2_1) laden und über „Modelldatei wählen …“ "
-                            "einbinden.")
+                            "The AI model could not be loaded.\n\n" + msg +
+                            "\n\nAlternatively, download the file “model-small.onnx” from the MiDaS project page "
+                            "(github.com/isl-org/MiDaS, release v2_1) and load it via “Choose model file …”.")
 
     def _on_model_finished(self):
         self.model_worker = None
@@ -698,20 +697,20 @@ class MainWindow(QMainWindow):
         if s.depth_method == DEPTH_AI and s.source_type == SOURCE_2D and self.ai is None:
             r = QMessageBox.question(
                 self, APP_NAME,
-                "Das KI-Modell ist noch nicht geladen.\n\nStattdessen mit der Methode „Perspektive“ exportieren?")
+                "The AI model is not loaded yet.\n\nExport with the “Perspective” method instead?")
             if r != QMessageBox.StandardButton.Yes:
                 return
             s.depth_method = DEPTH_PERSPECTIVE
         src = Path(self.info.path)
         if self.info.kind == "image":
             ext = s.image_format
-            flt = "PNG-Bild (*.png)" if ext == "png" else "JPEG-Bild (*.jpg *.jpeg)"
+            flt = "PNG image (*.png)" if ext == "png" else "JPEG image (*.jpg *.jpeg)"
         else:
             ext = s.container
-            flt = f"{media.CONTAINERS[ext]['label']}-Video (*.{ext})"
+            flt = f"{media.CONTAINERS[ext]['label']} video (*.{ext})"
         start_dir = self.store.value("export_dir", str(src.parent))
         suggestion = str(Path(start_dir) / f"{src.stem}_3D.{ext}")
-        path, _ = QFileDialog.getSaveFileName(self, "3D-Datei speichern", suggestion, flt)
+        path, _ = QFileDialog.getSaveFileName(self, "Save 3D file", suggestion, flt)
         if not path:
             return
         suffix = Path(path).suffix.lower()
@@ -720,7 +719,7 @@ class MainWindow(QMainWindow):
             path += f".{ext}"
         try:
             if Path(path).resolve() == src.resolve():
-                QMessageBox.warning(self, APP_NAME, "Die Quelldatei kann nicht überschrieben werden.")
+                QMessageBox.warning(self, APP_NAME, "The source file cannot be overwritten.")
                 return
         except OSError:
             pass
@@ -739,11 +738,11 @@ class MainWindow(QMainWindow):
         self._set_busy(True)
         if self.info.kind == "image":
             self.progress.setRange(0, 0)
-            self.lbl_status.setText("Bild wird umgewandelt …")
+            self.lbl_status.setText("Converting image …")
         else:
             self.progress.setRange(0, 1000)
             self.progress.setValue(0)
-            self.lbl_status.setText("Video wird umgewandelt …")
+            self.lbl_status.setText("Converting video …")
         w.start()
 
     def _set_busy(self, busy: bool):
@@ -760,28 +759,28 @@ class MainWindow(QMainWindow):
         self.progress.setValue(int(min(1.0, done / max(1, total)) * 1000))
         remaining = max(0, total - done) / fps if fps > 0 else 0
         self.lbl_status.setText(
-            f"Bild {done:,} von ~{total:,}".replace(",", ".") +
-            f" · {_de(fps)} Bilder/s · noch ca. {media.format_time(remaining)}")
+            f"Frame {done:,} of ~{total:,}" +
+            f" · {_num(fps)} frames/s · approx. {media.format_time(remaining)} left")
 
     def _on_export_done(self, path: str, warning: str):
-        self.lbl_status.setText(f"Fertig: {Path(path).name}")
+        self.lbl_status.setText(f"Done: {Path(path).name}")
         box = QMessageBox(self)
         box.setWindowTitle(APP_NAME)
         box.setIcon(QMessageBox.Icon.Warning if warning else QMessageBox.Icon.Information)
-        box.setText("Die 3D-Datei wurde gespeichert.")
+        box.setText("The 3D file has been saved.")
         box.setInformativeText(path + (f"\n\n{warning}" if warning else ""))
-        btn_open = box.addButton("Ordner öffnen", QMessageBox.ButtonRole.ActionRole)
+        btn_open = box.addButton("Open folder", QMessageBox.ButtonRole.ActionRole)
         box.addButton("OK", QMessageBox.ButtonRole.AcceptRole)
         box.exec()
         if box.clickedButton() == btn_open:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
 
     def _on_export_failed(self, msg: str):
-        self.lbl_status.setText("Export fehlgeschlagen.")
-        QMessageBox.critical(self, APP_NAME, "Beim Umwandeln ist ein Fehler aufgetreten:\n\n" + msg)
+        self.lbl_status.setText("Export failed.")
+        QMessageBox.critical(self, APP_NAME, "An error occurred during conversion:\n\n" + msg)
 
     def _on_export_cancelled(self):
-        self.lbl_status.setText("Export abgebrochen.")
+        self.lbl_status.setText("Export canceled.")
 
     def _on_export_finished(self):
         self.export_worker = None
@@ -791,16 +790,16 @@ class MainWindow(QMainWindow):
         if self.export_worker is not None:
             self.export_worker.cancel()
             self.btn_cancel.setEnabled(False)
-            self.lbl_status.setText("Breche ab …")
+            self.lbl_status.setText("Canceling …")
 
-    # ------------------------------------------------------------ Dialoge
+    # ------------------------------------------------------------ Dialogs
     def show_help(self):
         HelpDialog(self).exec()
 
     def show_info(self):
         InfoDialog(self.icon, self).exec()
 
-    # ------------------------------------------------------------ Speichern
+    # ------------------------------------------------------------ Saving
     def _restore(self):
         geo = self.store.value("geometry")
         if geo is not None:
@@ -810,7 +809,7 @@ class MainWindow(QMainWindow):
             s = Settings.from_dict(json.loads(raw)) if raw else Settings()
         except (ValueError, TypeError):
             s = Settings()
-        _select(self.cb_source, SOURCE_2D)  # Quelle bewusst nicht merken
+        _select(self.cb_source, SOURCE_2D)  # the source type is deliberately not remembered
         _select(self.cb_method, s.depth_method)
         self.sl_strength.setValue(int(round(s.strength * 10)))
         self.sl_plane.setValue(s.plane)
@@ -838,7 +837,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         if self.export_worker is not None:
-            r = QMessageBox.question(self, APP_NAME, "Es läuft noch ein Export. Abbrechen und beenden?")
+            r = QMessageBox.question(self, APP_NAME, "An export is still running. Cancel it and quit?")
             if r != QMessageBox.StandardButton.Yes:
                 e.ignore()
                 return
@@ -851,7 +850,7 @@ class MainWindow(QMainWindow):
             try:
                 if w is not None and w.isRunning():
                     w.wait(10000)
-            except RuntimeError:  # Objekt wurde bereits von Qt gelöscht
+            except RuntimeError:  # object has already been deleted by Qt
                 pass
         self._save()
         super().closeEvent(e)

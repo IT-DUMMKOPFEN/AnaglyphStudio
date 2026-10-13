@@ -1,14 +1,14 @@
-# Baut Anaglyph Studio für Windows, macOS und Linux, testet die fertigen
-# Programme automatisch und veröffentlicht sie als Release.
-# Start: Reiter "Actions" → "Programm bauen" → "Run workflow".
-name: Programm bauen
+# Builds Anaglyph Studio for Windows, macOS and Linux, tests the finished
+# programs automatically and publishes them as a release.
+# Start: "Actions" tab → "Build apps" → "Run workflow".
+name: Build apps
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Versionsnummer für das Release"
-        default: "1.0.0"
+        description: "Version number for the release"
+        default: "1.1.0"
   push:
     tags: ["v*"]
 
@@ -32,30 +32,30 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Systempakete (Linux)
+      - name: System packages (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxcb-cursor0 libfontconfig1
-      - name: Pakete installieren
+      - name: Install packages
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller
-      - name: Programm bauen
+      - name: Build program
         run: python build.py
 
-      # ---- Das fertige Programm einmal komplett durchtesten ----
-      - name: Selbsttest (Windows)
+      # ---- Test the finished program end to end ----
+      - name: Self-test (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $p = Start-Process -FilePath "dist\Anaglyph Studio\Anaglyph Studio.exe" -ArgumentList @('--selftest', "$PWD\selftest") -Wait -PassThru
           Get-Content selftest\selftest_*.txt
           if ($p.ExitCode -ne 0) { exit 1 }
-      - name: Selbsttest (macOS)
+      - name: Self-test (macOS)
         if: runner.os == 'macOS'
         run: |
           "dist/Anaglyph Studio.app/Contents/MacOS/Anaglyph Studio" --selftest "$PWD/selftest"; rc=$?
           cat selftest/selftest_*.txt; exit $rc
-      - name: Selbsttest (Linux)
+      - name: Self-test (Linux)
         if: runner.os == 'Linux'
         run: |
           "dist/Anaglyph Studio/Anaglyph Studio" --selftest "$PWD/selftest"; rc=$?
@@ -63,18 +63,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: selbsttest-${{ matrix.name }}
+          name: selftest-${{ matrix.name }}
           path: selftest/
 
-      # ---- Verpacken ----
-      - name: Verpacken (Windows)
+      # ---- Packaging ----
+      - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: Compress-Archive -Path "dist/Anaglyph Studio" -DestinationPath "AnaglyphStudio-Windows.zip"
-      - name: Verpacken (macOS)
+      - name: Package (macOS)
         if: runner.os == 'macOS'
         run: ditto -c -k --keepParent "dist/Anaglyph Studio.app" "AnaglyphStudio-macOS.zip"
-      - name: Verpacken (Linux)
+      - name: Package (Linux)
         if: runner.os == 'Linux'
         run: tar -czf AnaglyphStudio-Linux.tar.gz -C dist "Anaglyph Studio"
       - uses: actions/upload-artifact@v4
@@ -93,24 +93,24 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: art
-      - name: Version bestimmen
+      - name: Determine version
         id: v
         run: |
           if [ "${{ github.ref_type }}" = "tag" ]; then echo "tag=${{ github.ref_name }}" >> $GITHUB_OUTPUT;
-          else echo "tag=v${{ github.event.inputs.version || '1.0.0' }}" >> $GITHUB_OUTPUT; fi
-      - name: Testergebnisse und Screenshots ablegen (Branch selbsttest)
+          else echo "tag=v${{ github.event.inputs.version || '1.1.0' }}" >> $GITHUB_OUTPUT; fi
+      - name: Store test results and screenshots (branch selftest)
         run: |
           mkdir pub
-          cp art/selbsttest-*/* pub/ || true
+          cp art/selftest-*/* pub/ || true
           cd pub
           git init -q
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git checkout -q -b selbsttest
+          git checkout -q -b selftest
           git add -A
-          git commit -q -m "Selbsttest ${{ steps.v.outputs.tag }}"
-          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" selbsttest
-      - name: Release veröffentlichen
+          git commit -q -m "Self-test ${{ steps.v.outputs.tag }}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" selftest
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.v.outputs.tag }}
@@ -121,15 +121,15 @@ jobs:
             art/AnaglyphStudio-*/AnaglyphStudio-*.zip
             art/AnaglyphStudio-*/AnaglyphStudio-*.tar.gz
           body: |
-            **Anaglyph Studio** – 3D-Bilder und -Videos für die Rot-Cyan-Brille. Ein Programm von IT-DUMMKÖPFEN.
-            Freeware, kostenlos für den privaten Gebrauch.
+            **Anaglyph Studio** – 3D images and videos for red-cyan glasses. A program by IT-DUMMKÖPFEN.
+            Freeware, free for private use.
 
-            | System | Datei | Starten |
+            | System | File | How to start |
             |---|---|---|
-            | Windows 10/11 | `AnaglyphStudio-Windows.zip` | Entpacken, `Anaglyph Studio.exe` starten |
-            | macOS (Apple Silicon) | `AnaglyphStudio-macOS.zip` | Entpacken, App in „Programme“ ziehen, beim ersten Mal Rechtsklick → Öffnen |
-            | Linux (x86-64) | `AnaglyphStudio-Linux.tar.gz` | Entpacken, `Anaglyph Studio` im Ordner starten |
+            | Windows 10/11 | `AnaglyphStudio-Windows.zip` | Unzip, start `Anaglyph Studio.exe` |
+            | macOS (Apple Silicon) | `AnaglyphStudio-macOS.zip` | Unzip, move the app to “Applications”, first start via right-click → Open |
+            | Linux (x86-64) | `AnaglyphStudio-Linux.tar.gz` | Unpack, start `Anaglyph Studio` in the folder |
 
-            Die Programme sind nicht digital signiert. Windows: bei „Der Computer wurde durch Windows geschützt“
-            auf *Weitere Informationen → Trotzdem ausführen*. macOS: Rechtsklick → *Öffnen*.
-            Jede Version wurde vor der Veröffentlichung automatisch getestet (Umwandlung, KI-Tiefe, Oberfläche).
+            The programs are not digitally signed. Windows: if you see “Windows protected your PC”,
+            click *More info → Run anyway*. macOS: right-click the app → *Open*.
+            Every version was tested automatically before publishing (conversion, AI depth, user interface).

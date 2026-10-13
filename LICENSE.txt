@@ -1,0 +1,30 @@
+Anaglyph Studio
+A program by IT-DUMMKÖPFEN
+
+FREEWARE LICENSE – FREE FOR PRIVATE USE
+
+1. Use of this program is permitted free of charge for private,
+   non-commercial purposes.
+
+2. The program may be copied for private purposes and passed on unchanged
+   and free of charge. Selling it or passing it on for a fee is not permitted.
+
+3. Any commercial use requires the prior consent of IT-DUMMKÖPFEN.
+
+4. The images and videos created with the program belong to the user or to the
+   rights holder of the source material. IT-DUMMKÖPFEN claims no rights to them.
+
+5. The program is provided without any warranty. Use is at your own risk.
+   To the extent permitted by law, liability for any damage resulting from its
+   use is excluded.
+
+THIRD-PARTY COMPONENTS
+This program uses the following software, which is subject to its own licenses:
+  - Qt for Python (PySide6) ........ LGPL v3          https://www.qt.io/qt-for-python
+  - OpenCV ......................... Apache 2.0       https://opencv.org
+  - NumPy .......................... BSD              https://numpy.org
+  - FFmpeg (via imageio-ffmpeg) .... LGPL/GPL, incl. x264 and x265 (GPL)
+                                                      https://ffmpeg.org
+  - ONNX Runtime ................... MIT              https://onnxruntime.ai
+  - MiDaS depth model (Intel ISL) .. MIT              https://github.com/isl-org/MiDaS
+The source code of these components is available from the respective projects.

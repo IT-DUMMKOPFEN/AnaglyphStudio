@@ -1,7 +1,7 @@
-"""Bildverarbeitung: Stereo-Ansichten erzeugen und zu Anaglyphen kombinieren.
+"""Image processing: create stereo views and combine them into anaglyphs.
 
-Dieses Modul ist komplett unabhängig von der Oberfläche (kein Qt) und
-arbeitet mit OpenCV-Bildern im BGR-Format (numpy uint8, H x W x 3).
+This module is completely independent of the user interface (no Qt) and
+works with OpenCV images in BGR format (numpy uint8, H x W x 3).
 """
 from __future__ import annotations
 
@@ -12,17 +12,17 @@ import cv2
 import numpy as np
 
 # ---------------------------------------------------------------------------
-# Konstanten
+# Constants
 # ---------------------------------------------------------------------------
-SOURCE_2D = "2d"            # normales Bild / Video
-SOURCE_SBS = "sbs"          # Side-by-Side, links | rechts
-SOURCE_SBS_CROSS = "sbs_x"  # Side-by-Side gekreuzt, rechts | links
-SOURCE_OU = "ou"            # Over/Under, oben = links
+SOURCE_2D = "2d"            # regular image / video
+SOURCE_SBS = "sbs"          # side-by-side, left | right
+SOURCE_SBS_CROSS = "sbs_x"  # side-by-side crossed, right | left
+SOURCE_OU = "ou"            # over/under, top = left
 STEREO_SOURCES = (SOURCE_SBS, SOURCE_SBS_CROSS, SOURCE_OU)
 
-DEPTH_CLASSIC = "classic"          # konstanter Versatz (Photoshop/GIMP-Methode)
-DEPTH_PERSPECTIVE = "perspective"  # schnelle Tiefen-Näherung ohne KI
-DEPTH_AI = "ai"                    # KI-Tiefenschätzung (MiDaS)
+DEPTH_CLASSIC = "classic"          # constant offset (Photoshop/GIMP method)
+DEPTH_PERSPECTIVE = "perspective"  # fast depth approximation without AI
+DEPTH_AI = "ai"                    # AI depth estimation (MiDaS)
 
 GLASSES_RED_CYAN = "red_cyan"
 GLASSES_RED_BLUE = "red_blue"
@@ -34,7 +34,7 @@ COLOR_FULL = "color"
 COLOR_OPTIMIZED = "optimized"
 COLOR_GRAY = "gray"
 
-# Ziel-Auflösung = Länge der kurzen Bildseite (Hochkant-Videos werden korrekt behandelt)
+# target resolution = length of the short side (portrait videos are handled correctly)
 RESOLUTIONS = {
     "original": None,
     "720p": 720,
@@ -49,8 +49,8 @@ MIN_VIDEO_SHORT_SIDE = 720
 class Settings:
     source_type: str = SOURCE_2D
     depth_method: str = DEPTH_PERSPECTIVE
-    strength: float = 2.5        # maximaler Versatz in % der Bildbreite
-    plane: int = 20              # Bildschirmebene -100 … +100
+    strength: float = 2.5        # maximum offset in % of the image width
+    plane: int = 20              # screen plane -100 … +100
     glasses: str = GLASSES_RED_CYAN
     color_mode: str = COLOR_HALF
     swap_eyes: bool = False
@@ -79,16 +79,16 @@ class Settings:
 
 
 # ---------------------------------------------------------------------------
-# Größen
+# Sizes
 # ---------------------------------------------------------------------------
 def _even(v: float) -> int:
     return max(2, int(round(v / 2.0)) * 2)
 
 
 def stereo_view_size(w: int, h: int, source_type: str) -> tuple[int, int]:
-    """Logische Größe EINER Ansicht eines Stereo-Bildes.
+    """Logical size of ONE view of a stereo image.
 
-    Full-SBS (z.B. 3840x1080) -> 1920x1080, Half-SBS (1920x1080) -> 1920x1080.
+    Full SBS (e.g. 3840x1080) -> 1920x1080, half SBS (1920x1080) -> 1920x1080.
     """
     if source_type in (SOURCE_SBS, SOURCE_SBS_CROSS):
         return (w // 2, h) if w / max(h, 1) >= 2.5 else (w, h)
@@ -98,10 +98,10 @@ def stereo_view_size(w: int, h: int, source_type: str) -> tuple[int, int]:
 
 
 def target_size(w: int, h: int, resolution: str, is_video: bool) -> tuple[int, int]:
-    """Ausgabegröße unter Beibehaltung des Seitenverhältnisses.
+    """Output size keeping the aspect ratio.
 
-    Bei Videos wird die kurze Seite immer mindestens auf 720 Pixel gebracht
-    und beide Seiten werden gerade gemacht (nötig für H.264/H.265).
+    For videos the short side is always brought to at least 720 pixels
+    and both sides are made even (required for H.264/H.265).
     """
     short = min(w, h)
     t = RESOLUTIONS.get(resolution)
@@ -113,7 +113,7 @@ def target_size(w: int, h: int, resolution: str, is_video: bool) -> tuple[int, i
         t = max(t, MIN_VIDEO_SHORT_SIDE)
     scale = t / float(short)
     long_side = max(w, h) * scale
-    # Fast-Standardformate (16:9, 4:3, 21:9 …) auf exakte Werte einrasten, z.B. 3840 statt 3844
+    # snap near-standard ratios (16:9, 4:3, 21:9 …) to exact values, e.g. 3840 instead of 3844
     ratio = max(w, h) / float(short)
     for std in (16 / 9, 4 / 3, 3 / 2, 21 / 9, 1.0):
         if abs(ratio - std) / std < 0.01:
@@ -147,10 +147,10 @@ def split_stereo(frame: np.ndarray, source_type: str) -> tuple[np.ndarray, np.nd
 
 
 # ---------------------------------------------------------------------------
-# Tiefenkarten (1.0 = nah, 0.0 = fern)
+# Depth maps (1.0 = near, 0.0 = far)
 # ---------------------------------------------------------------------------
 def guided_filter(guide: np.ndarray, src: np.ndarray, radius: int, eps: float) -> np.ndarray:
-    """Kantenerhaltender Filter (He et al.) – richtet die Tiefenkarte an Bildkanten aus."""
+    """Edge-preserving filter (He et al.) – aligns the depth map with image edges."""
     k = (2 * radius + 1, 2 * radius + 1)
     box = lambda x: cv2.boxFilter(x, -1, k, borderType=cv2.BORDER_REFLECT)  # noqa: E731
     m_i, m_p = box(guide), box(src)
@@ -180,7 +180,7 @@ def _work_image(img: np.ndarray) -> tuple[np.ndarray, float]:
 
 
 def refine_depth(depth_small: np.ndarray, work_bgr: np.ndarray) -> np.ndarray:
-    """Tiefe an Objektkanten ausrichten und glätten (auf Arbeitsauflösung)."""
+    """Align depth with object edges and smooth it (at working resolution)."""
     gray = cv2.cvtColor(work_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
     h, w = gray.shape
     if depth_small.shape != gray.shape:
@@ -192,10 +192,10 @@ def refine_depth(depth_small: np.ndarray, work_bgr: np.ndarray) -> np.ndarray:
 
 
 def perspective_depth(img: np.ndarray) -> np.ndarray:
-    """Schnelle Tiefen-Näherung ohne KI (auf Arbeitsauflösung).
+    """Fast depth approximation without AI (at working resolution).
 
-    Annahmen: unten im Bild ist näher als oben (Boden/Horizont), die Bildmitte
-    ist oft das Motiv, und detailreiche/kontrastreiche Bereiche liegen eher vorn.
+    Assumptions: the bottom of the picture is nearer than the top (ground/horizon),
+    the center is often the subject, and detailed/high-contrast areas tend to be in front.
     """
     work, _ = _work_image(img)
     h, w = work.shape[:2]
@@ -212,8 +212,8 @@ def perspective_depth(img: np.ndarray) -> np.ndarray:
 
 
 class DepthSmoother:
-    """Zeitliche Glättung der Tiefe bei Videos (verhindert Flackern).
-    Bei Szenenwechseln wird automatisch zurückgesetzt."""
+    """Temporal smoothing of depth in videos (prevents flicker).
+    Resets automatically on scene cuts."""
 
     def __init__(self, alpha: float = 0.65, cut_threshold: float = 0.12):
         self.alpha = alpha
@@ -234,7 +234,7 @@ class DepthSmoother:
 
 
 # ---------------------------------------------------------------------------
-# Ansichten erzeugen
+# Creating the views
 # ---------------------------------------------------------------------------
 _grid_cache: dict = {}
 
@@ -252,12 +252,12 @@ def _grid(w: int, h: int):
 
 
 def plane_to_focus(plane: int) -> float:
-    """Bildschirmebene (-100 … +100) -> Tiefenwert, der auf dem Bildschirm liegt."""
+    """Screen plane (-100 … +100) -> depth value that lies on the screen."""
     return (max(-100, min(100, plane)) + 100) / 200.0
 
 
 def views_from_depth(img: np.ndarray, depth: np.ndarray, strength_px: float, plane: int):
-    """Linke/rechte Ansicht aus Bild + Tiefenkarte (positive Disparität = vor dem Bildschirm)."""
+    """Left/right view from image + depth map (positive disparity = in front of the screen)."""
     h, w = img.shape[:2]
     if depth.shape[:2] != (h, w):
         depth = cv2.resize(depth, (w, h), interpolation=cv2.INTER_LINEAR)
@@ -278,17 +278,17 @@ def translate(img: np.ndarray, dx: float) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# Anaglyphen-Farbmischung
+# Anaglyph color mixing
 # ---------------------------------------------------------------------------
 _G = [0.299, 0.587, 0.114]
 _Z = [0.0, 0.0, 0.0]
-# Matrizen in RGB-Reihenfolge: Ausgabe = ML·links + MR·rechts
+# matrices in RGB order: output = ML·left + MR·right
 _MATRICES = {
     COLOR_FULL: ([[1, 0, 0], _Z, _Z], [_Z, [0, 1, 0], [0, 0, 1]]),
     COLOR_HALF: ([_G, _Z, _Z], [_Z, [0, 1, 0], [0, 0, 1]]),
     COLOR_OPTIMIZED: ([[0, 0.7, 0.3], _Z, _Z], [_Z, [0, 1, 0], [0, 0, 1]]),
     COLOR_GRAY: ([_G, _Z, _Z], [_Z, _G, _G]),
-    # Eric Dubois, Least-Squares-Projektion für Rot-Cyan
+    # Eric Dubois, least-squares projection for red-cyan
     COLOR_DUBOIS: (
         [[0.437, 0.449, 0.164], [-0.062, -0.062, -0.024], [-0.048, -0.050, -0.017]],
         [[-0.011, -0.032, -0.007], [0.377, 0.761, 0.009], [-0.026, -0.093, 1.234]],
@@ -316,14 +316,14 @@ def anaglyph_matrices(glasses: str, color_mode: str):
 def compose_anaglyph(left: np.ndarray, right: np.ndarray, glasses: str, color_mode: str) -> np.ndarray:
     ml, mr = anaglyph_matrices(glasses, color_mode)
     if (ml >= 0).all() and (mr >= 0).all():
-        # schneller Weg: jeder Ausgabekanal stammt nur aus EINEM Auge -> direkt in uint8
+        # fast path: every output channel comes from only ONE eye -> directly in uint8
         return cv2.add(cv2.transform(left, ml), cv2.transform(right, mr))
     out = cv2.transform(left.astype(np.float32), ml) + cv2.transform(right.astype(np.float32), mr)
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
 def crop_zoom(img: np.ndarray, margin_x: int) -> np.ndarray:
-    """Ränder, die durch den Versatz entstehen, abschneiden und wieder auf Originalgröße bringen."""
+    """Crop the edges created by the offset and scale back to the original size."""
     if margin_x <= 0:
         return img
     h, w = img.shape[:2]
@@ -339,14 +339,14 @@ def depth_to_color(depth: np.ndarray) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# Komplette Verarbeitung eines Einzelbildes
+# Complete processing of a single frame
 # ---------------------------------------------------------------------------
 class FrameProcessor:
-    """Verarbeitet Einzelbilder/Videoframes nach den gewählten Einstellungen.
+    """Processes images/video frames according to the chosen settings.
 
-    out_size: Größe des Ergebnisses (Breite, Höhe).
-    ai: Objekt mit .estimate(bgr) -> rohe inverse Tiefe (oder None).
-    temporal: zeitliche Glättung der Tiefe (für Videos).
+    out_size: size of the result (width, height).
+    ai: object with .estimate(bgr) -> raw inverse depth (or None).
+    temporal: temporal smoothing of the depth (for videos).
     """
 
     def __init__(self, settings: Settings, out_size: tuple[int, int], ai=None, temporal: bool = False):
@@ -355,7 +355,7 @@ class FrameProcessor:
         self.ai = ai
         self.smoother = DepthSmoother() if temporal else None
 
-    # -- Schritte ------------------------------------------------------------
+    # -- Steps ------------------------------------------------------------
     @property
     def is_stereo(self) -> bool:
         return self.s.source_type in STEREO_SOURCES
@@ -364,14 +364,14 @@ class FrameProcessor:
         return self.s.strength / 100.0 * width
 
     def prepare(self, frame: np.ndarray):
-        """Skaliert auf Ausgabegröße. 2D -> Bild, Stereo -> (links, rechts)."""
+        """Scale to output size. 2D -> image, stereo -> (left, right)."""
         if self.is_stereo:
             l, r = split_stereo(frame, self.s.source_type)
             return resize_to(l, self.out_size), resize_to(r, self.out_size)
         return resize_to(frame, self.out_size)
 
     def compute_depth(self, img: np.ndarray) -> np.ndarray | None:
-        """Tiefenkarte in Arbeitsauflösung (None bei Stereo/klassisch)."""
+        """Depth map at working resolution (None for stereo/classic)."""
         if self.is_stereo or self.s.depth_method == DEPTH_CLASSIC:
             return None
         if self.s.depth_method == DEPTH_AI and self.ai is not None:
@@ -397,13 +397,13 @@ class FrameProcessor:
         if self.is_stereo:
             left, right = prepared
             w = left.shape[1]
-            # Bildschirmebene verschieben (horizontal image translation)
+            # shift the screen plane (horizontal image translation)
             shift = -(self.s.plane / 100.0) * self.strength_px(w)
             left, right = translate(left, shift / 2.0), translate(right, -shift / 2.0)
         else:
             img = prepared
             w = img.shape[1]
-            if depth is None:  # klassisch: ganze Bildebene, wie in Photoshop/GIMP
+            if depth is None:  # classic: whole picture plane, like in Photoshop/GIMP
                 shift = -plane_to_focus(self.s.plane) * self.strength_px(w)
                 left, right = translate(img, shift / 2.0), translate(img, -shift / 2.0)
             else:

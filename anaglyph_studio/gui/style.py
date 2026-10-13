@@ -1,4 +1,4 @@
-"""Farben und Stylesheet – modern, schlicht, dunkel."""
+"""Colors and stylesheet – modern, simple, dark."""
 
 BG = "#14161a"
 SURFACE = "#1c1f25"
@@ -121,7 +121,7 @@ QSplitter::handle {{ background: {BG}; width: 1px; }}
 QMessageBox {{ background: {SURFACE}; }}
 """
 
-# CSS für die Hilfe-/Info-Texte (QTextBrowser kennt nur einen Teil von CSS)
+# CSS for the Help/Info texts (QTextBrowser only supports part of CSS)
 HTML_CSS = f"""
 <style>
  body {{ color: {TEXT}; font-size: 13px; line-height: 145%; }}
@@ -142,7 +142,7 @@ HTML_CSS = f"""
 
 
 def arrow_css(path: str) -> str:
-    """Pfeilsymbol der Auswahlfelder (Pfad wird zur Laufzeit eingesetzt)."""
+    """Arrow symbol for combo boxes (the path is inserted at runtime)."""
     url = path.replace("\\", "/")
     return (f'QComboBox::down-arrow {{ image: url("{url}"); width: 10px; height: 6px; margin-right: 8px; }}\n'
             f'QComboBox::down-arrow:disabled {{ image: none; }}\n')

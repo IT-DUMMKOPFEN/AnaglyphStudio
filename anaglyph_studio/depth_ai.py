@@ -1,8 +1,7 @@
-"""KI-Tiefenschätzung mit MiDaS (ONNX). Läuft komplett lokal auf dem Rechner.
+"""AI depth estimation with MiDaS (ONNX). Runs completely locally on the computer.
 
-Das Modell (MiDaS v2.1 small, MIT-Lizenz, Intel ISL) wird beim ersten Benutzen
-einmalig heruntergeladen und im Benutzerordner gespeichert. Alternativ kann eine
-bereits vorhandene .onnx-Datei ausgewählt werden.
+The model (MiDaS v2.1 small, MIT license, Intel ISL) is downloaded once on first use
+and stored in the user folder. Alternatively, an existing .onnx file can be selected.
 """
 from __future__ import annotations
 
@@ -47,7 +46,7 @@ def model_available() -> bool:
 
 
 def install_model_file(src: str) -> Path:
-    """Eine vom Benutzer gewählte .onnx-Datei übernehmen (und prüfen)."""
+    """Install (and verify) an .onnx file chosen by the user."""
     dst = model_path()
     tmp = dst.with_suffix(".check")
     shutil.copyfile(src, tmp)
@@ -61,7 +60,7 @@ def install_model_file(src: str) -> Path:
 
 
 def download_model(progress=None, is_cancelled=None) -> Path:
-    """Lädt das Modell herunter. progress(geladen_bytes, gesamt_bytes)."""
+    """Download the model. progress(bytes_done, bytes_total)."""
     dst = model_path()
     part = dst.with_suffix(".part")
     req = urllib.request.Request(MODEL_URL, headers={"User-Agent": f"{APP_NAME}"})
@@ -72,7 +71,7 @@ def download_model(progress=None, is_cancelled=None) -> Path:
             if is_cancelled and is_cancelled():
                 fh.close()
                 part.unlink(missing_ok=True)
-                raise InterruptedError("Download abgebrochen")
+                raise InterruptedError("Download canceled")
             chunk = resp.read(1 << 16)
             if not chunk:
                 break
@@ -90,7 +89,7 @@ def download_model(progress=None, is_cancelled=None) -> Path:
 
 
 class MidasDepth:
-    """Liefert rohe inverse Tiefe (größer = näher) für ein BGR-Bild."""
+    """Returns raw inverse depth (larger = nearer) for a BGR image."""
 
     def __init__(self, path: str | None = None):
         path = str(path or model_path())
@@ -98,7 +97,7 @@ class MidasDepth:
         self.session = None
         self.net = None
         try:
-            import onnxruntime as ort  # bevorzugt: schnell und stabil
+            import onnxruntime as ort  # preferred: fast and stable
             opts = ort.SessionOptions()
             opts.log_severity_level = 3
             self.session = ort.InferenceSession(path, sess_options=opts, providers=["CPUExecutionProvider"])
@@ -107,8 +106,8 @@ class MidasDepth:
             if len(inp.shape) == 4 and isinstance(inp.shape[2], int):
                 self.size = int(inp.shape[2])
         except ImportError:
-            self.net = cv2.dnn.readNetFromONNX(path)  # Ersatz, falls onnxruntime fehlt
-        # Testlauf, damit defekte Dateien sofort auffallen
+            self.net = cv2.dnn.readNetFromONNX(path)  # fallback if onnxruntime is missing
+        # test run so broken files are detected immediately
         self.estimate(np.zeros((64, 64, 3), np.uint8))
 
     def estimate(self, bgr: np.ndarray) -> np.ndarray:

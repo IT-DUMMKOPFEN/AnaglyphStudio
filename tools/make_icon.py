@@ -1,7 +1,7 @@
-"""Erzeugt das Programm-Icon (Rot-Grün-3D-Brille vor einem Filmstreifen).
+"""Creates the program icon (red-green 3D glasses in front of a film strip).
 
-Ausgabe in anaglyph_studio/assets/: icon.png, icon.ico (Windows), icon.icns (macOS)
-Aufruf:  python tools/make_icon.py   (benötigt Pillow)
+Output in anaglyph_studio/assets/: icon.png, icon.ico (Windows), icon.icns (macOS)
+Usage:  python tools/make_icon.py   (requires Pillow)
 """
 import io
 import struct
@@ -22,7 +22,7 @@ def rounded_mask(size, radius):
 def draw_icon() -> Image.Image:
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
 
-    # Hintergrund: dunkles, abgerundetes Quadrat mit leichtem Verlauf
+    # background: dark rounded square with a subtle gradient
     bg = Image.new("RGBA", (S, S))
     px = ImageDraw.Draw(bg)
     for y in range(S):
@@ -31,7 +31,7 @@ def draw_icon() -> Image.Image:
         px.line([(0, y), (S, y)], fill=c)
     img.paste(bg, (0, 0), rounded_mask(S, 220))
 
-    # Filmstreifen (schräg)
+    # film strip (tilted)
     band_w, band_h = 1500, 330
     band = Image.new("RGBA", (band_w, band_h), (0, 0, 0, 0))
     d = ImageDraw.Draw(band)
@@ -50,24 +50,24 @@ def draw_icon() -> Image.Image:
     clip.paste(layer, (0, 0), rounded_mask(S, 220))
     img = Image.alpha_composite(img, clip)
 
-    # 3D-Brille
+    # 3D glasses
     g = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     gd = ImageDraw.Draw(g)
     frame = (244, 246, 249, 255)
     lw, lh, top = 330, 230, 320
     lx1, rx1 = 150, S - 150 - lw
-    # Bügel-Ansätze
+    # temple stubs
     gd.rounded_rectangle((70, top + 30, 170, top + 78), 22, fill=frame)
     gd.rounded_rectangle((S - 170, top + 30, S - 70, top + 78), 22, fill=frame)
-    # Steg
+    # bridge
     gd.rounded_rectangle((lx1 + lw - 20, top + 40, rx1 + 20, top + 96), 26, fill=frame)
-    # Rahmen
+    # frames
     gd.rounded_rectangle((lx1 - 26, top - 26, lx1 + lw + 26, top + lh + 26), 70, fill=frame)
     gd.rounded_rectangle((rx1 - 26, top - 26, rx1 + lw + 26, top + lh + 26), 70, fill=frame)
-    # Gläser: links rot, rechts grün
+    # lenses: left red, right green
     gd.rounded_rectangle((lx1, top, lx1 + lw, top + lh), 50, fill=(229, 57, 70, 255))
     gd.rounded_rectangle((rx1, top, rx1 + lw, top + lh), 50, fill=(36, 178, 98, 255))
-    # Glanz (eigene Ebene, damit er sich mit der Glasfarbe mischt)
+    # shine (separate layer so it blends with the lens color)
     shine = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     sd = ImageDraw.Draw(shine)
     sd.rounded_rectangle((lx1 + 34, top + 30, lx1 + 150, top + 62), 16, fill=(255, 255, 255, 80))
@@ -101,7 +101,7 @@ def main():
     img.resize((256, 256), Image.LANCZOS).save(OUT / "icon_256.png")
     img.save(OUT / "icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     write_icns(img, OUT / "icon.icns")
-    print("Icons geschrieben nach", OUT)
+    print("Icons written to", OUT)
 
 
 if __name__ == "__main__":

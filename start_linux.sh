@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# Anaglyph Studio – Start unter Linux (IT-DUMMKÖPFEN)
+# Anaglyph Studio – start on Linux (IT-DUMMKÖPFEN)
 cd "$(dirname "$0")" || exit 1
 
 PY="$(command -v python3 || command -v python)"
 if [ -z "$PY" ]; then
-    echo "Python 3 wurde nicht gefunden. Bitte installieren, z.B.:"
+    echo "Python 3 was not found. Please install it, e.g.:"
     echo "  sudo apt install python3 python3-venv"
     exit 1
 fi
 
 if [ ! -x .venv/bin/python ]; then
-    echo "Erstelle Python-Umgebung (nur beim ersten Start) …"
+    echo "Creating Python environment (first start only) …"
     if ! "$PY" -m venv .venv; then
-        echo "Fehler: Unter Debian/Ubuntu bitte zuerst 'sudo apt install python3-venv' ausführen."
+        echo "Error: on Debian/Ubuntu please run 'sudo apt install python3-venv' first."
         exit 1
     fi
 fi
 
 if [ ! -f .venv/installed.txt ]; then
-    echo "Installiere benötigte Pakete (nur beim ersten Start) …"
+    echo "Installing required packages (first start only) …"
     .venv/bin/python -m pip install --upgrade pip &&
     .venv/bin/python -m pip install -r requirements.txt &&
-    echo ok > .venv/installed.txt || { echo "Paketinstallation fehlgeschlagen."; exit 1; }
+    echo ok > .venv/installed.txt || { echo "Package installation failed."; exit 1; }
 fi
 
 exec .venv/bin/python main.py "$@"

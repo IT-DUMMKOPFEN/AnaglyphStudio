@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Anaglyph Studio – Startdatei.  Ein Programm von IT-DUMMKÖPFEN."""
+"""Anaglyph Studio – start file.  A program by IT-DUMMKÖPFEN."""
 import sys
 
 from anaglyph_studio.gui.app import run

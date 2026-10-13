@@ -1,12 +1,12 @@
-"""Erzeugt eine eigenständige Programmversion mit PyInstaller.
+"""Creates a standalone program build with PyInstaller.
 
-Muss auf dem jeweiligen Zielsystem ausgeführt werden
-(Windows-Version unter Windows bauen, macOS-Version auf dem Mac, usw.):
+Must be run on the respective target system
+(build the Windows version on Windows, the macOS version on a Mac, etc.):
 
     python -m pip install -r requirements.txt pyinstaller
     python build.py
 
-Ergebnis im Ordner dist/:
+Result in the dist/ folder:
     Windows: dist/Anaglyph Studio/Anaglyph Studio.exe
     macOS:   dist/Anaglyph Studio.app
     Linux:   dist/Anaglyph Studio/Anaglyph Studio
@@ -35,7 +35,7 @@ args = [
     "--clean",
     f"--icon={icon}",
     f"--add-data={ASSETS}{os.pathsep}anaglyph_studio/assets",
-    "--collect-all", "imageio_ffmpeg",     # enthält die FFmpeg-Programmdatei
+    "--collect-all", "imageio_ffmpeg",     # contains the FFmpeg executable
     "--collect-binaries", "onnxruntime",
     "--exclude-module", "tkinter",
     "--exclude-module", "matplotlib",
@@ -45,4 +45,4 @@ if sys.platform == "darwin":
 
 os.chdir(ROOT)
 PyInstaller.__main__.run(args)
-print("\nFertig – das Programm liegt im Ordner 'dist'.")
+print("\nDone – the program is in the 'dist' folder.")

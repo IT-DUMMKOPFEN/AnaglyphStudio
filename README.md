@@ -1,84 +1,99 @@
 # Anaglyph Studio
 
-**3D-Bilder und -Videos für die Rot-Cyan-Brille – ein Programm von IT-DUMMKÖPFEN.**
-Freeware, kostenlos für den privaten Gebrauch. Läuft unter Windows, macOS und Linux.
+**3D images and videos for red-cyan glasses – a program by IT-DUMMKÖPFEN.**
+Freeware, free for private use. Runs on Windows, macOS and Linux.
 
-## Was das Programm kann
+## Download
 
-- Wandelt **Bilder** (JPG, PNG, BMP, TIFF, WEBP) und **Videos** (MP4, MOV, MKV, AVI) in Anaglyphen-3D um.
-- Drei Methoden für normales 2D-Material:
-  - **Perspektive** – schnelle Tiefen-Näherung ohne KI
-  - **KI-Tiefe (MiDaS)** – echte Tiefenschätzung pro Bild, läuft offline auf dem eigenen Rechner
-  - **Klassischer Versatz** – die bekannte Photoshop-/GIMP-Methode (Farbkanal verschieben)
-- Vorhandenes 3D-Material: **Side-by-Side**, **Side-by-Side gekreuzt** und **Over/Under**.
-- **Tiefe (Versatz)** und **Bildschirmebene** frei einstellbar, Augen tauschen, Ränder automatisch beschneiden.
-- Brillen: Rot/Cyan (Farbmodi Halbfarbe, Dubois, Farbe, Optimiert, Graustufen), Rot/Blau, Rot/Grün.
-- **Vorschau**: bei Bildern das Bild, bei Videos vier Bilder aus verschiedenen Stellen –
-  als 3D, Tiefenkarte oder Original.
-- Ausgabe als **MP4, MOV oder MKV** mit H.264, H.265, ProRes (MOV) oder FFV1 verlustfrei (MKV).
-- Auflösung **720p, 1080p, 2K (1440p), 4K** oder Original. Videos unter 720p werden auf 720p hochskaliert.
-- **Bildrate immer exakt wie die Quelle**, Ton wird übernommen.
-- Eingebaute **Hilfe** (Grundlagen, Anleitung, Tipps, Codecs) und **Info**-Fenster.
+Ready-to-run programs for Windows, macOS and Linux are available on the
+[Releases page](../../releases/latest) – no Python installation needed.
 
-## Starten (einfachster Weg)
+| System | File | How to start |
+|---|---|---|
+| Windows 10/11 | `AnaglyphStudio-Windows.zip` | Unzip, start `Anaglyph Studio.exe` |
+| macOS (Apple Silicon) | `AnaglyphStudio-macOS.zip` | Unzip, move the app to “Applications”, first start via right-click → Open |
+| Linux (x86-64) | `AnaglyphStudio-Linux.tar.gz` | Unpack, start `Anaglyph Studio` in the folder |
 
-Voraussetzung: **Python 3.10 – 3.13** von <https://www.python.org/downloads/>
-(unter Windows bei der Installation „Add python.exe to PATH“ anhaken).
+The programs are not digitally signed. Windows: if you see “Windows protected your PC”, click
+*More info → Run anyway*. macOS: right-click the app → *Open*.
+
+## Features
+
+- Converts **images** (JPG, PNG, BMP, TIFF, WEBP) and **videos** (MP4, MOV, MKV, AVI) into anaglyph 3D.
+- Three methods for regular 2D material:
+  - **Perspective** – fast depth approximation without AI
+  - **AI depth (MiDaS)** – real per-frame depth estimation, runs offline on your own computer
+  - **Classic offset** – the well-known Photoshop/GIMP method (shifting a color channel)
+- Existing 3D material: **side-by-side**, **side-by-side crossed** and **over/under**.
+- **Depth (offset)** and **screen plane** freely adjustable, swap eyes, automatic edge cropping.
+- Glasses: Red/Cyan (color modes Half-color, Dubois, Color, Optimized, Grayscale), Red/Blue, Red/Green.
+- **Preview**: the image itself, or four frames from different points of a video –
+  as 3D, depth map or original.
+- Output as **MP4, MOV or MKV** with H.264, H.265, ProRes (MOV) or lossless FFV1 (MKV).
+- Resolution **720p, 1080p, 2K (1440p), 4K** or original. Videos below 720p are upscaled to 720p.
+- **Frame rate always exactly as the source**, audio is kept.
+- Built-in **Help** (basics, guide, tips, codecs) and **Info** window.
+
+## Running from source
+
+Requirement: **Python 3.10 – 3.13** from <https://www.python.org/downloads/>
+(on Windows, tick “Add python.exe to PATH” during installation).
 
 | System  | Start |
 |---------|-------|
-| Windows | Doppelklick auf `start_windows.bat` |
-| macOS   | Doppelklick auf `start_macos.command` (beim ersten Mal: Rechtsklick → Öffnen) |
-| Linux   | `./start_linux.sh` im Terminal |
+| Windows | Double-click `start_windows.bat` |
+| macOS   | Double-click `start_macos.command` (first time: right-click → Open) |
+| Linux   | Run `./start_linux.sh` in a terminal |
 
-Beim ersten Start wird automatisch eine Python-Umgebung im Ordner `.venv` angelegt und es werden die
-Pakete geladen (ca. 300 MB, einmalig). Danach startet das Programm sofort.
+On the first start a Python environment is created automatically in the `.venv` folder and the
+required packages are downloaded (approx. 300 MB, once). After that the program starts immediately.
 
-**Linux-Hinweis:** Unter Debian/Ubuntu werden ggf. noch benötigt:
+**Linux note:** on Debian/Ubuntu you may also need:
 `sudo apt install python3-venv libxcb-cursor0`
 
-## Als eigenständiges Programm (ohne Python) bauen
+## Building standalone programs
 
-Auf dem jeweiligen System:
+On the respective system:
 
 ```
 python -m pip install -r requirements.txt pyinstaller
 python build.py
 ```
 
-Das fertige Programm liegt dann in `dist/` (Windows: `Anaglyph Studio.exe`, macOS: `Anaglyph Studio.app`).
+The finished program is then in `dist/` (Windows: `Anaglyph Studio.exe`, macOS: `Anaglyph Studio.app`).
 
-**Alle drei Systeme auf einmal:** Den Ordner in ein GitHub-Repository hochladen und unter
-*Actions → „Programm bauen“ → Run workflow* starten. GitHub baut Windows-, macOS- und Linux-Version
-und stellt sie als Download bereit (`.github/workflows/build.yml`).
+**All three systems at once:** on GitHub, open *Actions → “Build apps” → Run workflow*.
+GitHub builds the Windows, macOS and Linux versions, tests each of them automatically
+(conversion, AI depth, user interface) and publishes them as a release
+(`.github/workflows/build.yml`).
 
-## KI-Tiefe
+## AI depth
 
-Beim ersten Auswählen von „KI-Tiefe“ lädt das Programm das Modell **MiDaS v2.1 small** (ca. 65 MB, MIT-Lizenz)
-und speichert es im Benutzerordner:
+The first time you choose “AI depth”, the program downloads the **MiDaS v2.1 small** model
+(approx. 65 MB, MIT license) and stores it in your user folder:
 
 - Windows: `%APPDATA%\IT-DUMMKOEPFEN\Anaglyph Studio\`
 - macOS: `~/Library/Application Support/IT-DUMMKOEPFEN/Anaglyph Studio/`
 - Linux: `~/.local/share/IT-DUMMKOEPFEN/Anaglyph Studio/`
 
-Ohne Internet: `model-small.onnx` aus dem MiDaS-Release v2_1 (github.com/isl-org/MiDaS) besorgen und im
-Programm über „Modelldatei wählen …“ einbinden.
+Without internet access: get `model-small.onnx` from the MiDaS release v2_1 (github.com/isl-org/MiDaS)
+and load it in the program via “Choose model file …”.
 
-## Projektaufbau
+## Project structure
 
 ```
-main.py                     Startdatei
+main.py                     start file
 anaglyph_studio/
-  engine.py                 Tiefe, Ansichten, Anaglyphen-Farbmischung (ohne Oberfläche)
-  depth_ai.py               KI-Tiefenschätzung (MiDaS / ONNX)
-  media.py                  Einlesen, FFmpeg-Kodierung, Ton, Bildrate
-  gui/                      Oberfläche (PySide6): Fenster, Vorschau, Hilfe, Info
-  assets/                   Icons (PNG, ICO, ICNS)
-tools/make_icon.py          erzeugt die Icons neu
-build.py                    PyInstaller-Build
+  engine.py                 depth, views, anaglyph color mixing (no UI)
+  depth_ai.py               AI depth estimation (MiDaS / ONNX)
+  media.py                  reading, FFmpeg encoding, audio, frame rate
+  gui/                      user interface (PySide6): window, preview, help, info, self-test
+  assets/                   icons (PNG, ICO, ICNS)
+tools/make_icon.py          recreates the icons
+build.py                    PyInstaller build
 ```
 
-## Lizenz
+## License
 
-Freeware – kostenlos für den privaten Gebrauch. Details siehe `LIZENZ.txt`.
+Freeware – free for private use. See `LICENSE.txt` for details.
 © IT-DUMMKÖPFEN

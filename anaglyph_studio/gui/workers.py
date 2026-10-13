@@ -1,4 +1,4 @@
-"""Hintergrund-Threads, damit die Oberfläche nie einfriert."""
+"""Background threads so the user interface never freezes."""
 from __future__ import annotations
 
 import copy
@@ -21,7 +21,7 @@ def _err(exc: BaseException) -> str:
 
 
 class LoadWorker(QThread):
-    loaded = Signal(object, object)     # MediaInfo, Liste[(zeit, bild)]
+    loaded = Signal(object, object)     # MediaInfo, list[(time, image)]
     failed = Signal(str)
 
     def __init__(self, path: str, parent=None):
@@ -36,16 +36,16 @@ class LoadWorker(QThread):
             else:
                 frames = media.preview_frames(info, 4)
                 if not frames:
-                    raise media.ConversionError("Aus dem Video konnten keine Vorschaubilder gelesen werden.")
+                    raise media.ConversionError("No preview frames could be read from the video.")
             self.loaded.emit(info, frames)
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(_err(exc))
 
 
 class PreviewWorker(QThread):
-    """Berechnet die Vorschaubilder. Tiefenkarten werden zwischengespeichert,
-    damit das Verschieben der Regler flüssig bleibt."""
-    done = Signal(int, object, str)     # token, Liste[(bgr, beschriftung)], hinweis
+    """Calculates the preview frames. Depth maps are cached
+    so moving the sliders stays smooth."""
+    done = Signal(int, object, str)     # token, list[(bgr, caption)], note
     failed = Signal(int, str)
 
     def __init__(self, token: int, info, frames, settings: Settings, view: str,
@@ -60,7 +60,7 @@ class PreviewWorker(QThread):
             s = self.settings
             note = ""
             if s.depth_method == DEPTH_AI and self.ai is None and s.source_type == "2d":
-                note = "KI-Modell nicht geladen – Vorschau mit „Perspektive“."
+                note = "AI model not loaded – preview uses “Perspective”."
             out_w, out_h = media.output_size_for(self.info, s)
             max_w = PREVIEW_MAX_WIDTH if len(self.frames) == 1 else PREVIEW_MAX_WIDTH // 2 + 160
             scale = min(1.0, max_w / float(out_w))
@@ -97,8 +97,8 @@ class PreviewWorker(QThread):
 
 
 class ExportWorker(QThread):
-    progress = Signal(int, int, float)   # fertig, gesamt, fps
-    finished_ok = Signal(str, str)       # zielpfad, warnung
+    progress = Signal(int, int, float)   # done, total, fps
+    finished_ok = Signal(str, str)       # target path, warning
     failed = Signal(str)
     cancelled = Signal()
 
@@ -126,7 +126,7 @@ class ExportWorker(QThread):
 
 
 class ModelWorker(QThread):
-    """Lädt das KI-Modell herunter (oder übernimmt eine lokale Datei) und lädt es."""
+    """Downloads the AI model (or installs a local file) and loads it."""
     progress = Signal(int, int)
     ready = Signal(object)              # MidasDepth
     failed = Signal(str)
@@ -147,6 +147,6 @@ class ModelWorker(QThread):
                 depth_ai.install_model_file(self.local_file)
             self.ready.emit(depth_ai.MidasDepth())
         except InterruptedError:
-            self.failed.emit("Abgebrochen.")
+            self.failed.emit("Canceled.")
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(_err(exc))

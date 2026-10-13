@@ -1,9 +1,9 @@
-"""Automatischer Funktionstest der fertigen Programmversion.
+"""Automatic functional test of the finished program build.
 
-Aufruf:  "Anaglyph Studio" --selftest <ordner>
-Erzeugt Testmedien, wandelt sie um, öffnet das Hauptfenster unsichtbar und
-speichert Screenshots sowie einen Bericht (selftest.txt) im angegebenen Ordner.
-Rückgabewert 0 = alles in Ordnung.
+Usage:  "Anaglyph Studio" --selftest <folder>
+Creates test media, converts them, opens the main window and saves
+screenshots plus a report (selftest_<os>.txt) in the given folder.
+Exit code 0 = everything OK.
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def _wait(app, cond, timeout: float) -> bool:
 def run_selftest(app, icon, outdir: str) -> int:
     out = Path(outdir).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    report: list[str] = [f"Anaglyph Studio {APP_VERSION} – Selbsttest",
+    report: list[str] = [f"Anaglyph Studio {APP_VERSION} – self-test",
                          f"System: {platform.platform()} / Python {sys.version.split()[0]}"]
     tag = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
     popups: list[str] = []
@@ -44,12 +44,12 @@ def run_selftest(app, icon, outdir: str) -> int:
     def write():
         (out / f"selftest_{tag}.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
 
-    # Notbremse, falls irgendetwas hängt
-    watchdog = threading.Timer(600, lambda: (report.append("ABBRUCH: Zeitüberschreitung"), write(), os._exit(3)))
+    # emergency brake in case anything hangs
+    watchdog = threading.Timer(600, lambda: (report.append("ABORTED: timeout"), write(), os._exit(3)))
     watchdog.daemon = True
     watchdog.start()
 
-    # Meldungsfenster würden den Test blockieren -> nur protokollieren
+    # message boxes would block the test -> only log them
     QMessageBox.critical = staticmethod(lambda *a, **k: popups.append(f"critical: {a[-1]}"))
     QMessageBox.warning = staticmethod(lambda *a, **k: popups.append(f"warning: {a[-1]}"))
     QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
@@ -58,29 +58,29 @@ def run_selftest(app, icon, outdir: str) -> int:
         ff = media.ffmpeg_exe()
         report.append(f"FFmpeg: {ff}")
         nw = subprocess.CREATE_NO_WINDOW if sys.platform.startswith("win") else 0
-        # --- Testmedien erzeugen
-        src_video = out / "test_eingabe.mp4"
+        # --- create test media
+        src_video = out / "test_input.mp4"
         subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-y",
                         "-f", "lavfi", "-i", "mandelbrot=size=640x360:rate=30000/1001",
                         "-f", "lavfi", "-i", "sine=frequency=440",
                         "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
                         str(src_video)], check=True, creationflags=nw)
-        src_image = out / "test_bild.png"
+        src_image = out / "test_image.png"
         frame = media.grab_frame(str(src_video), 2.5)
         media.save_image(str(src_image), frame)
-        report.append("Testmedien erzeugt: OK")
+        report.append("Test media created: OK")
 
-        # --- KI-Modell (optional)
+        # --- AI model (optional)
         ai = None
         if os.environ.get("ANAGLYPH_SELFTEST_AI") == "1":
             if not depth_ai.model_available():
                 depth_ai.download_model()
             ai = depth_ai.MidasDepth()
-            report.append("KI-Modell (MiDaS) geladen: OK")
+            report.append("AI model (MiDaS) loaded: OK")
 
-        # --- Video umwandeln
+        # --- convert video
         info = media.probe(str(src_video))
-        report.append(f"Eingabe: {info.width}x{info.height}, {info.fps} fps, Ton={info.has_audio}")
+        report.append(f"Input: {info.width}x{info.height}, {info.fps} fps, audio={info.has_audio}")
         for codec, cont in (("h264", "mp4"), ("h265", "mkv"), ("prores", "mov")):
             dst = out / f"test_3d_{codec}.{cont}"
             s = Settings(resolution="original", container=cont, codec=codec,
@@ -89,15 +89,15 @@ def run_selftest(app, icon, outdir: str) -> int:
             res = media.probe(str(dst))
             ok = (res.width, res.height) == (1280, 720) and res.fps == info.fps and res.has_audio
             report.append(f"Video {codec}/{cont}: {res.width}x{res.height}, {res.fps} fps, "
-                          f"Ton={res.has_audio} -> {'OK' if ok else 'FEHLER'} {warn}")
+                          f"audio={res.has_audio} -> {'OK' if ok else 'ERROR'} {warn}")
             if not ok:
-                raise RuntimeError(f"Video-Ausgabe {codec} fehlerhaft")
+                raise RuntimeError(f"Video output {codec} is faulty")
             dst.unlink(missing_ok=True)
-        img_out = out / "test_3d_bild.jpg"
+        img_out = out / "test_3d_image.jpg"
         media.convert_image(media.probe(str(src_image)), str(img_out), Settings(), ai=ai)
-        report.append(f"Bild umgewandelt: {'OK' if img_out.is_file() else 'FEHLER'}")
+        report.append(f"Image converted: {'OK' if img_out.is_file() else 'ERROR'}")
 
-        # --- Oberfläche
+        # --- user interface
         from .dialogs import HelpDialog, InfoDialog
         from .main_window import MainWindow
         win = MainWindow(icon)
@@ -112,51 +112,51 @@ def run_selftest(app, icon, outdir: str) -> int:
 
         win.open_file(str(src_image))
         if not _wait(app, ready, 120):
-            raise RuntimeError("Bild-Vorschau wurde nicht fertig")
-        win.grab().save(str(out / f"screenshot_{tag}_bild.png"))
-        report.append("Fenster mit Bild-Vorschau: OK")
+            raise RuntimeError("Image preview did not finish")
+        win.grab().save(str(out / f"screenshot_{tag}_image.png"))
+        report.append("Window with image preview: OK")
 
         win.open_file(str(src_video))
         if not _wait(app, lambda: ready() and len(win.preview.items) == 4, 120):
-            raise RuntimeError("Video-Vorschau wurde nicht fertig")
+            raise RuntimeError("Video preview did not finish")
         if ai is not None:
             win.cb_method.setCurrentIndex(win.cb_method.findData("ai"))
             _wait(app, lambda: False, 0.5)
             _wait(app, ready, 120)
         win.grab().save(str(out / f"screenshot_{tag}_video.png"))
-        report.append("Fenster mit Video-Vorschau (4 Bilder): OK")
+        report.append("Window with video preview (4 frames): OK")
 
         for b in win.view_group.buttons():
             if b.property("mode") == "depth":
                 b.click()
         _wait(app, lambda: False, 0.3)
         _wait(app, ready, 120)
-        win.grab().save(str(out / f"screenshot_{tag}_tiefenkarte.png"))
+        win.grab().save(str(out / f"screenshot_{tag}_depthmap.png"))
 
-        for name, dlg in (("hilfe", HelpDialog(win)), ("info", InfoDialog(icon, win))):
+        for name, dlg in (("help", HelpDialog(win)), ("info", InfoDialog(icon, win))):
             dlg.show()
             _wait(app, lambda: False, 0.3)
             dlg.grab().save(str(out / f"screenshot_{tag}_{name}.png"))
             dlg.close()
-        report.append("Hilfe- und Info-Fenster: OK")
+        report.append("Help and Info windows: OK")
         win.close()
 
         if popups:
-            report.append("Meldungen: " + " | ".join(popups))
-            raise RuntimeError("Es wurden Fehlermeldungen angezeigt")
-        report.append("ERGEBNIS: OK")
+            report.append("Messages: " + " | ".join(popups))
+            raise RuntimeError("Error messages were shown")
+        report.append("RESULT: OK")
         write()
         return 0
     except Exception:  # noqa: BLE001
-        report.append("FEHLER:\n" + traceback.format_exc())
+        report.append("ERROR:\n" + traceback.format_exc())
         if popups:
-            report.append("Meldungen: " + " | ".join(popups))
-        report.append("ERGEBNIS: FEHLER")
+            report.append("Messages: " + " | ".join(popups))
+        report.append("RESULT: ERROR")
         write()
         return 1
     finally:
         watchdog.cancel()
-        for f in ("test_eingabe.mp4",):
+        for f in ("test_input.mp4",):
             try:
                 (out / f).unlink()
             except OSError:

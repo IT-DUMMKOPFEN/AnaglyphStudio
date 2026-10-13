@@ -1,4 +1,4 @@
-"""Programmstart: QApplication, Design und Hauptfenster."""
+"""Program start: QApplication, design and main window."""
 from __future__ import annotations
 
 import os
@@ -47,13 +47,13 @@ def app_icon() -> QIcon:
 
 def run() -> int:
     if sys.platform.startswith("win"):
-        try:  # eigenes Taskleisten-Icon unter Windows
+        try:  # own taskbar icon on Windows
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"{PUBLISHER_ASCII}.AnaglyphStudio")
         except Exception:  # noqa: BLE001
             pass
     selftest_dir = None
-    if "--selftest" in sys.argv:  # automatischer Funktionstest (für den Build)
+    if "--selftest" in sys.argv:  # automatic functional test (for the build)
         i = sys.argv.index("--selftest")
         selftest_dir = sys.argv[i + 1] if i + 1 < len(sys.argv) else os.getcwd()
         if sys.platform.startswith("linux"):
@@ -73,10 +73,10 @@ def run() -> int:
         from .selftest import run_selftest
         return run_selftest(app, icon, selftest_dir)
 
-    from .main_window import MainWindow  # erst nach QApplication importieren
+    from .main_window import MainWindow  # import only after QApplication exists
     win = MainWindow(icon)
     win.show()
-    # Datei als Startparameter (z.B. "Öffnen mit …" oder Drag & Drop aufs Programm-Icon)
+    # file as start parameter (e.g. "Open with …" or drag & drop onto the program icon)
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
     if args and os.path.isfile(args[0]):
         win.open_file(args[0])

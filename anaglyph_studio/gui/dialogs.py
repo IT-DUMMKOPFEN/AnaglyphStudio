@@ -1,4 +1,4 @@
-"""Hilfe- und Info-Fenster."""
+"""Help and Info windows."""
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QTabWidget,
@@ -19,20 +19,20 @@ def _browser(html: str) -> QTextBrowser:
 class HelpDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(f"Hilfe – {APP_NAME}")
+        self.setWindowTitle(f"Help – {APP_NAME}")
         self.resize(860, 660)
         self.setMinimumSize(560, 420)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 16, 16, 12)
         tabs = QTabWidget()
-        tabs.addTab(_browser(texts.HELP_BASICS), "Grundlagen 3D")
-        tabs.addTab(_browser(texts.HELP_PROGRAM), "Programm-Anleitung")
-        tabs.addTab(_browser(texts.HELP_TIPS), "Tipps && Probleme")
-        tabs.addTab(_browser(texts.HELP_CODECS), "Codecs && Formate")
+        tabs.addTab(_browser(texts.HELP_BASICS), "3D basics")
+        tabs.addTab(_browser(texts.HELP_PROGRAM), "How to use")
+        tabs.addTab(_browser(texts.HELP_TIPS), "Tips && troubleshooting")
+        tabs.addTab(_browser(texts.HELP_CODECS), "Codecs && formats")
         lay.addWidget(tabs, 1)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         bb.rejected.connect(self.reject)
-        bb.button(QDialogButtonBox.StandardButton.Close).setText("Schließen")
+        bb.button(QDialogButtonBox.StandardButton.Close).setText("Close")
         lay.addWidget(bb)
 
 
@@ -58,7 +58,7 @@ class InfoDialog(QDialog):
         title.setStyleSheet("font-size: 20px; font-weight: 600;")
         sub = QLabel(texts.ABOUT_LINE)
         sub.setObjectName("InfoText")
-        free = QLabel("Freeware · kostenlos für den privaten Gebrauch")
+        free = QLabel("Freeware · free for private use")
         free.setStyleSheet("color: #22b8cf; font-weight: 600; font-size: 12px;")
         col.addStretch(1)
         col.addWidget(title)
@@ -73,5 +73,5 @@ class InfoDialog(QDialog):
         lay.addWidget(body, 1)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         bb.rejected.connect(self.reject)
-        bb.button(QDialogButtonBox.StandardButton.Close).setText("Schließen")
+        bb.button(QDialogButtonBox.StandardButton.Close).setText("Close")
         lay.addWidget(bb)

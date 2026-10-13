@@ -1,4 +1,4 @@
-"""Einlesen und Schreiben von Bildern und Videos (über FFmpeg)."""
+"""Reading and writing images and videos (via FFmpeg)."""
 from __future__ import annotations
 
 import os
@@ -32,7 +32,7 @@ CODECS = {
     "h264": "H.264 / AVC",
     "h265": "H.265 / HEVC",
     "prores": "Apple ProRes 422 HQ",
-    "ffv1": "FFV1 (verlustfrei)",
+    "ffv1": "FFV1 (lossless)",
 }
 QUALITY_CRF = {"max": 14, "high": 18, "standard": 22, "small": 26}
 
@@ -48,7 +48,7 @@ class Cancelled(Exception):
 
 
 # ---------------------------------------------------------------------------
-# FFmpeg finden
+# Finding FFmpeg
 # ---------------------------------------------------------------------------
 _ffmpeg_cache: str | None = None
 
@@ -67,8 +67,8 @@ def ffmpeg_exe() -> str:
         exe = shutil.which("ffmpeg")
     if not exe:
         raise ConversionError(
-            "FFmpeg wurde nicht gefunden. Bitte 'imageio-ffmpeg' installieren "
-            "oder FFmpeg systemweit installieren.")
+            "FFmpeg was not found. Please install 'imageio-ffmpeg' "
+            "or install FFmpeg system-wide.")
     _ffmpeg_cache = exe
     return exe
 
@@ -79,7 +79,7 @@ def _run(args, timeout=60) -> subprocess.CompletedProcess:
 
 
 # ---------------------------------------------------------------------------
-# Bilder
+# Images
 # ---------------------------------------------------------------------------
 def is_video(path: str) -> bool:
     return Path(path).suffix.lower() in VIDEO_EXTENSIONS
@@ -90,11 +90,11 @@ def is_image(path: str) -> bool:
 
 
 def load_image(path: str) -> np.ndarray:
-    """Liest ein Bild (auch mit Umlauten im Pfad unter Windows)."""
+    """Reads an image (also with non-ASCII characters in the path on Windows)."""
     data = np.fromfile(path, dtype=np.uint8)
     img = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
     if img is None:
-        raise ConversionError(f"Bild konnte nicht gelesen werden:\n{path}")
+        raise ConversionError(f"The image could not be read:\n{path}")
     if img.dtype != np.uint8:
         img = cv2.convertScaleAbs(img, alpha=255.0 / max(1.0, float(img.max())))
     if img.ndim == 2:
@@ -109,12 +109,12 @@ def save_image(path: str, img: np.ndarray) -> None:
     params = [cv2.IMWRITE_JPEG_QUALITY, 95] if ext in (".jpg", ".jpeg") else []
     ok, buf = cv2.imencode(ext, img, params)
     if not ok:
-        raise ConversionError("Bild konnte nicht gespeichert werden.")
+        raise ConversionError("The image could not be saved.")
     buf.tofile(path)
 
 
 # ---------------------------------------------------------------------------
-# Video-Informationen
+# Video information
 # ---------------------------------------------------------------------------
 @dataclass
 class MediaInfo:
@@ -153,12 +153,12 @@ def probe(path: str) -> MediaInfo:
         img = load_image(path)
         return MediaInfo(path, "image", img.shape[1], img.shape[0])
     if not os.path.isfile(path):
-        raise ConversionError(f"Datei nicht gefunden:\n{path}")
+        raise ConversionError(f"File not found:\n{path}")
     res = _run([ffmpeg_exe(), "-hide_banner", "-i", path])
     err = res.stderr.decode("utf-8", "replace")
     vline = next((l for l in err.splitlines() if re.search(r"Stream #\S+.*: Video:", l)), None)
     if not vline:
-        raise ConversionError("In der Datei wurde keine Videospur gefunden.")
+        raise ConversionError("No video track was found in the file.")
     m = re.search(r"Video: ([\w-]+)", vline)
     vcodec = m.group(1) if m else ""
     m = re.search(r", (\d{2,5})x(\d{2,5})", vline)
@@ -180,7 +180,7 @@ def probe(path: str) -> MediaInfo:
         acodec = m.group(1) if m else ""
     info = MediaInfo(path, "video", w, h, fps, duration, int(round(duration * float(fps))),
                      vcodec, aline is not None, acodec)
-    # tatsächliche Bildgröße am ersten Frame prüfen (Drehung, SAR usw.)
+    # check the actual frame size on the first frame (rotation, SAR etc.)
     first = grab_frame(path, 0.0)
     if first is not None:
         info.height, info.width = first.shape[:2]
@@ -203,7 +203,7 @@ def grab_frame(path: str, t: float) -> np.ndarray | None:
 
 
 def preview_frames(info: MediaInfo, count: int = 4) -> list[tuple[float, np.ndarray]]:
-    """Gleichmäßig verteilte Frames für die Vorschau (Zeit in Sekunden, Bild)."""
+    """Evenly spread frames for the preview (time in seconds, image)."""
     out = []
     if info.duration <= 0:
         f = grab_frame(info.path, 0)
@@ -226,7 +226,7 @@ def format_time(sec: float) -> str:
 
 
 # ---------------------------------------------------------------------------
-# FFmpeg-Argumente für die Ausgabe
+# FFmpeg arguments for the output
 # ---------------------------------------------------------------------------
 def video_encode_args(s: Settings) -> list[str]:
     crf = QUALITY_CRF.get(s.quality, 18)
@@ -240,7 +240,7 @@ def video_encode_args(s: Settings) -> list[str]:
                 "-x265-params", "log-level=error",
                 "-pix_fmt", "yuv444p" if s.chroma444 else "yuv420p"]
         if container in ("mp4", "mov"):
-            args += ["-tag:v", "hvc1"]  # damit Apple-Geräte HEVC abspielen
+            args += ["-tag:v", "hvc1"]  # so Apple devices play HEVC
     elif codec == "prores":
         if s.chroma444:
             args = ["-c:v", "prores_ks", "-profile:v", "4", "-pix_fmt", "yuv444p10le"]
@@ -263,7 +263,7 @@ def audio_encode_args(s: Settings, copy: bool) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Konvertierung
+# Conversion
 # ---------------------------------------------------------------------------
 def output_size_for(info: MediaInfo, s: Settings) -> tuple[int, int]:
     vw, vh = stereo_view_size(info.width, info.height, s.source_type)
@@ -294,7 +294,7 @@ class _StderrDrain(threading.Thread):
 
 
 def convert_video(info: MediaInfo, dst: str, s: Settings, ai=None, progress=None, is_cancelled=None) -> str:
-    """Wandelt ein Video um. progress(fertig_frames, gesamt_frames, fps_verarbeitung)."""
+    """Converts a video. progress(frames_done, frames_total, processing_fps)."""
     ff = ffmpeg_exe()
     out_w, out_h = output_size_for(info, s)
     in_w, in_h = info.width, info.height
@@ -355,7 +355,7 @@ def convert_video(info: MediaInfo, dst: str, s: Settings, ai=None, progress=None
         try:
             enc.stdin.write(np.ascontiguousarray(out).tobytes())
         except (BrokenPipeError, OSError):
-            raise ConversionError("Der Video-Encoder wurde unerwartet beendet:\n" + enc_err.text())
+            raise ConversionError("The video encoder stopped unexpectedly:\n" + enc_err.text())
         done += 1
         if progress and (done % 3 == 0 or done == 1):
             progress(done, max(total, done), done / max(1e-6, time.time() - t0))
@@ -367,7 +367,7 @@ def convert_video(info: MediaInfo, dst: str, s: Settings, ai=None, progress=None
             frame = frames_q.get()
             if frame is None:
                 break
-            # Tiefe der Reihe nach (zeitliche Glättung), Rendern parallel
+            # depth in order (temporal smoothing), rendering in parallel
             prepared = proc.prepare(frame)
             depth = None if proc.is_stereo else proc.compute_depth(prepared)
             pending.append(pool.submit(proc.render, prepared, depth))
@@ -379,7 +379,7 @@ def convert_video(info: MediaInfo, dst: str, s: Settings, ai=None, progress=None
             write_oldest()
         if done == 0:
             dec.wait(timeout=10)
-            raise ConversionError("Aus dem Video konnten keine Bilder gelesen werden.\n" + dec_err.text())
+            raise ConversionError("No frames could be read from the video.\n" + dec_err.text())
     except BaseException as exc:
         error = exc
     finally:
@@ -397,7 +397,7 @@ def convert_video(info: MediaInfo, dst: str, s: Settings, ai=None, progress=None
                     p.kill()
                 except Exception:
                     pass
-        # Leser freigeben, falls er auf die Queue wartet
+        # release the reader in case it is waiting on the queue
         try:
             while True:
                 frames_q.get_nowait()
@@ -415,7 +415,7 @@ def convert_video(info: MediaInfo, dst: str, s: Settings, ai=None, progress=None
         raise error
     if enc.returncode != 0:
         tmp_video.unlink(missing_ok=True)
-        raise ConversionError("Fehler beim Kodieren des Videos:\n" + enc_err.text())
+        raise ConversionError("Error while encoding the video:\n" + enc_err.text())
     if progress:
         progress(done, done, done / max(1e-6, time.time() - t0))
 
@@ -444,4 +444,4 @@ def _mux_audio(tmp_video: Path, src: str, dst: Path, s: Settings) -> str:
             return ""
         last = res.stderr.decode("utf-8", "replace")[-400:]
     os.replace(tmp_video, dst)
-    return "Die Tonspur konnte nicht übernommen werden – das Video wurde ohne Ton gespeichert.\n" + last
+    return "The audio track could not be kept – the video was saved without sound.\n" + last
