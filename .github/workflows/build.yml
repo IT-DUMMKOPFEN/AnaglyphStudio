@@ -1,0 +1,50 @@
+# Baut Anaglyph Studio automatisch für Windows, macOS und Linux.
+# Auf GitHub: Reiter "Actions" → "Programm bauen" → "Run workflow".
+# Die fertigen Programme stehen danach unter "Artifacts" zum Download.
+name: Programm bauen
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+          - os: macos-latest
+            name: macOS
+          - os: ubuntu-22.04
+            name: Linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pakete installieren
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+      - name: Programm bauen
+        run: python build.py
+      - name: Verpacken (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path "dist/Anaglyph Studio" -DestinationPath "AnaglyphStudio-Windows.zip"
+      - name: Verpacken (macOS)
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent "dist/Anaglyph Studio.app" "AnaglyphStudio-macOS.zip"
+      - name: Verpacken (Linux)
+        if: runner.os == 'Linux'
+        run: tar -czf AnaglyphStudio-Linux.tar.gz -C dist "Anaglyph Studio"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AnaglyphStudio-${{ matrix.name }}
+          path: |
+            AnaglyphStudio-*.zip
+            AnaglyphStudio-*.tar.gz
