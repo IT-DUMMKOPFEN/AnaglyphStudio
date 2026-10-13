@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
                                QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton, QScrollArea,
                                QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
@@ -16,6 +16,8 @@ from ..engine import (COLOR_DUBOIS, COLOR_FULL, COLOR_GRAY, COLOR_HALF, COLOR_OP
                       DEPTH_CLASSIC, DEPTH_PERSPECTIVE, GLASSES_RED_BLUE, GLASSES_RED_CYAN,
                       GLASSES_RED_GREEN, SOURCE_2D, SOURCE_OU, SOURCE_SBS, SOURCE_SBS_CROSS,
                       STEREO_SOURCES, Settings)
+from . import style
+from .app import ASSETS
 from .dialogs import HelpDialog, InfoDialog
 from .widgets import Card, DropZone, Notice, PreviewArea, ValueSlider, to_qimage
 from .workers import ExportWorker, LoadWorker, ModelWorker, PreviewWorker
@@ -161,6 +163,11 @@ class MainWindow(QMainWindow):
         col.addWidget(s)
         lay.addLayout(col)
         lay.addStretch(1)
+        self.btn_theme = QPushButton()
+        self.btn_theme.setObjectName("Flat")
+        self.btn_theme.clicked.connect(self.toggle_theme)
+        self._update_theme_button()
+        lay.addWidget(self.btn_theme)
         self.btn_help = QPushButton("Help")
         self.btn_help.setObjectName("Flat")
         self.btn_help.setToolTip("Guide and basics (F1)")
@@ -333,6 +340,10 @@ class MainWindow(QMainWindow):
         lay = QHBoxLayout(b)
         lay.setContentsMargins(18, 10, 16, 10)
         lay.setSpacing(12)
+        self.btn_reset = QPushButton("Reset")
+        self.btn_reset.setToolTip("Reset all settings to their defaults")
+        self.btn_reset.clicked.connect(self.reset_settings)
+        lay.addWidget(self.btn_reset)
         self.lbl_status = QLabel("Ready. Open an image or video.")
         self.lbl_status.setObjectName("Status")
         lay.addWidget(self.lbl_status, 1)
@@ -749,6 +760,7 @@ class MainWindow(QMainWindow):
         self.sidebar_inner.setEnabled(not busy)
         self.btn_export.setEnabled(not busy and self.info is not None)
         self.btn_refresh.setEnabled(not busy)
+        self.btn_reset.setEnabled(not busy)
         for b in self.view_group.buttons():
             b.setEnabled(not busy)
         self.progress.setVisible(busy)
@@ -809,21 +821,61 @@ class MainWindow(QMainWindow):
             s = Settings.from_dict(json.loads(raw)) if raw else Settings()
         except (ValueError, TypeError):
             s = Settings()
-        _select(self.cb_source, SOURCE_2D)  # the source type is deliberately not remembered
-        _select(self.cb_method, s.depth_method)
-        self.sl_strength.setValue(int(round(s.strength * 10)))
-        self.sl_plane.setValue(s.plane)
-        _select(self.cb_glasses, s.glasses)
-        _select(self.cb_color, s.color_mode)
-        self.chk_swap.setChecked(s.swap_eyes)
-        self.chk_crop.setChecked(s.crop_edges)
-        _select(self.cb_res, s.resolution)
-        _select(self.cb_format, s.container)
-        self.cb_codec.addItem(media.CODECS[s.codec] if s.codec in media.CODECS else "H.264", s.codec)
-        _select(self.cb_quality, s.quality)
-        self.chk_audio.setChecked(s.keep_audio)
-        self.chk_444.setChecked(s.chroma444)
+        self._apply_settings(s)
         self.store.setValue("codec", s.codec)
+
+    def _apply_settings(self, s: Settings):
+        """Show the given settings in the user interface."""
+        self._updating = True
+        try:
+            _select(self.cb_source, SOURCE_2D)  # the source type is deliberately not remembered
+            self._last_source_is_stereo = False
+            _select(self.cb_method, s.depth_method)
+            self.sl_strength.setValue(int(round(s.strength * 10)))
+            self.sl_plane.setValue(s.plane)
+            _select(self.cb_glasses, s.glasses)
+            _select(self.cb_color, s.color_mode)
+            self.chk_swap.setChecked(s.swap_eyes)
+            self.chk_crop.setChecked(s.crop_edges)
+            _select(self.cb_res, s.resolution)
+            _select(self.cb_format, s.image_format if self._is_image() else s.container)
+            self.cb_codec.clear()  # the matching codec list is rebuilt in _update_dependent
+            self.cb_codec.addItem(media.CODECS.get(s.codec, "H.264 / AVC"), s.codec)
+            _select(self.cb_quality, s.quality)
+            self.chk_audio.setChecked(s.keep_audio)
+            self.chk_444.setChecked(s.chroma444)
+        finally:
+            self._updating = False
+        self._update_dependent()
+        self.schedule_preview()
+
+    def reset_settings(self):
+        """Reset all settings to their defaults (the theme stays as it is)."""
+        if self._busy():
+            return
+        defaults = Settings()
+        self.store.setValue("codec", defaults.codec)
+        self.store.setValue("container", defaults.container)
+        self.store.setValue("image_format", defaults.image_format)
+        self._apply_settings(defaults)
+        self.lbl_status.setText("All settings were reset to their defaults.")
+
+    # ------------------------------------------------------------ Theme
+    def _update_theme_button(self):
+        if style.current == "dark":
+            self.btn_theme.setText("☀  Light")
+            self.btn_theme.setToolTip("Switch to the light theme")
+        else:
+            self.btn_theme.setText("☾  Dark")
+            self.btn_theme.setToolTip("Switch to the dark theme")
+
+    def toggle_theme(self):
+        new = "light" if style.current == "dark" else "dark"
+        style.apply_theme(QApplication.instance(), new, ASSETS)
+        self.store.setValue("theme", new)
+        self._update_theme_button()
+        for t in self.preview.tiles:
+            t.update()
 
     def _save(self):
         s = self.current_settings()

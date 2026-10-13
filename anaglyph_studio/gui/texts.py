@@ -107,6 +107,11 @@ HELP_PROGRAM = f"""
  player (e.g. TVs, phones) can play it.</td></tr>
 </table>
 
+<h3>Reset and appearance</h3>
+<p><b>Reset</b> (bottom left) sets all settings back to their defaults – depth, screen plane, glasses, color mode,
+resolution, format, codec and quality. The button <b>☀ Light / ☾ Dark</b> at the top right switches between the
+light and the dark theme. The program remembers your choice.</p>
+
 <h3>Preview views</h3>
 <p><b>3D</b> shows the finished anaglyph, <b>Depth map</b> shows the calculated depth
 (bright = near, dark = far) and <b>Original</b> shows the source material.</p>

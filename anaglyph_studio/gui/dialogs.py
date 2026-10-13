@@ -6,13 +6,13 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QLabel, Q
 
 from .. import APP_NAME
 from . import texts
-from .style import HTML_CSS
+from . import style
 
 
 def _browser(html: str) -> QTextBrowser:
     b = QTextBrowser()
     b.setOpenExternalLinks(True)
-    b.setHtml(HTML_CSS + html)
+    b.setHtml(style.html_css() + html)
     return b
 
 
@@ -59,7 +59,7 @@ class InfoDialog(QDialog):
         sub = QLabel(texts.ABOUT_LINE)
         sub.setObjectName("InfoText")
         free = QLabel("Freeware · free for private use")
-        free.setStyleSheet("color: #22b8cf; font-weight: 600; font-size: 12px;")
+        free.setObjectName("FreeLabel")
         col.addStretch(1)
         col.addWidget(title)
         col.addWidget(sub)

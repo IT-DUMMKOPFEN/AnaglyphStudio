@@ -139,6 +139,40 @@ def run_selftest(app, icon, outdir: str) -> int:
             dlg.grab().save(str(out / f"screenshot_{tag}_{name}.png"))
             dlg.close()
         report.append("Help and Info windows: OK")
+
+        # --- Reset button
+        win.sl_strength.setValue(60)
+        win.sl_plane.setValue(-50)
+        win.chk_swap.setChecked(True)
+        win.cb_res.setCurrentIndex(win.cb_res.findData("4k"))
+        win.reset_settings()
+        _wait(app, lambda: False, 0.3)
+        d = Settings()
+        cur = win.current_settings()
+        ok = (cur.strength, cur.plane, cur.swap_eyes, cur.resolution, cur.container, cur.codec) == \
+             (d.strength, d.plane, d.swap_eyes, d.resolution, d.container, d.codec)
+        report.append(f"Reset to defaults: {'OK' if ok else 'ERROR'}")
+        if not ok:
+            raise RuntimeError("Reset did not restore the defaults")
+
+        # --- Light theme
+        from . import style
+        for b in win.view_group.buttons():
+            if b.property("mode") == "anaglyph":
+                b.click()
+        _wait(app, lambda: False, 0.3)
+        _wait(app, ready, 120)
+        if style.current != "light":
+            win.toggle_theme()
+        _wait(app, lambda: False, 0.5)
+        win.grab().save(str(out / f"screenshot_{tag}_light.png"))
+        dlg = HelpDialog(win)
+        dlg.show()
+        _wait(app, lambda: False, 0.3)
+        dlg.grab().save(str(out / f"screenshot_{tag}_help_light.png"))
+        dlg.close()
+        win.toggle_theme()
+        report.append(f"Theme switch light/dark: {'OK' if style.current == 'dark' else 'ERROR'}")
         win.close()
 
         if popups:
