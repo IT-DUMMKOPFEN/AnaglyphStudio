@@ -73,10 +73,6 @@ QComboBox {{
 QComboBox:hover {{ border-color: #444b59; }}
 QComboBox:disabled {{ color: #5d6470; }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
-QComboBox::down-arrow {{
-    width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent;
-    border-top: 5px solid {MUTED}; margin-right: 8px;
-}}
 QComboBox QAbstractItemView {{
     background: {SURFACE_2}; border: 1px solid {BORDER}; selection-background-color: #2f4f57;
     selection-color: {TEXT}; padding: 4px; outline: none;
@@ -143,3 +139,10 @@ HTML_CSS = f"""
  code {{ background: {SURFACE_2}; }}
 </style>
 """
+
+
+def arrow_css(path: str) -> str:
+    """Pfeilsymbol der Auswahlfelder (Pfad wird zur Laufzeit eingesetzt)."""
+    url = path.replace("\\", "/")
+    return (f'QComboBox::down-arrow {{ image: url("{url}"); width: 10px; height: 6px; margin-right: 8px; }}\n'
+            f'QComboBox::down-arrow:disabled {{ image: none; }}\n')

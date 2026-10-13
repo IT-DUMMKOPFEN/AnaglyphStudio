@@ -64,6 +64,8 @@ def _combo(items) -> QComboBox:
     for label, data in items:
         c.addItem(label, data)
     c.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    c.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    c.setMinimumContentsLength(12)
     return c
 
 

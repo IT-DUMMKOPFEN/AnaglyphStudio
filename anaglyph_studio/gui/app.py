@@ -56,7 +56,8 @@ def run() -> int:
     if "--selftest" in sys.argv:  # automatischer Funktionstest (für den Build)
         i = sys.argv.index("--selftest")
         selftest_dir = sys.argv[i + 1] if i + 1 < len(sys.argv) else os.getcwd()
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        if sys.platform.startswith("linux"):
+            os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
@@ -64,7 +65,7 @@ def run() -> int:
     app.setOrganizationName(PUBLISHER_ASCII)
     app.setStyle("Fusion")
     app.setPalette(_dark_palette())
-    app.setStyleSheet(style.STYLESHEET)
+    app.setStyleSheet(style.STYLESHEET + style.arrow_css(str(ASSETS / "chevron_down.png")))
     icon = app_icon()
     app.setWindowIcon(icon)
 

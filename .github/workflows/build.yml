@@ -26,7 +26,6 @@ jobs:
             name: Linux
     runs-on: ${{ matrix.os }}
     env:
-      QT_QPA_PLATFORM: offscreen
       ANAGLYPH_SELFTEST_AI: "1"
     steps:
       - uses: actions/checkout@v4
