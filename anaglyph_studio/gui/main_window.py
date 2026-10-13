@@ -28,7 +28,7 @@ SOURCE_ITEMS = [
 ]
 METHOD_ITEMS = [
     ("Perspective – fast", DEPTH_PERSPECTIVE),
-    ("AI depth (MiDaS) – best quality", DEPTH_AI),
+    ("3D Deep (MiDaS) – best quality", DEPTH_AI),
     ("Classic offset – like Photoshop", DEPTH_CLASSIC),
 ]
 GLASSES_ITEMS = [
@@ -209,7 +209,7 @@ class MainWindow(QMainWindow):
         self.lbl_method = c.add_field("3D method", self.cb_method)
         self.ai_notice = Notice()
         self.ai_notice.text.setText(
-            "AI depth needs the MiDaS model once (approx. 65 MB). "
+            "3D Deep needs the MiDaS model once (approx. 65 MB). "
             "It is stored locally – after that everything runs offline.")
         self.btn_ai_dl = self.ai_notice.add_button("Download model", primary=True)
         self.btn_ai_file = self.ai_notice.add_button("Choose model file …")
@@ -600,7 +600,7 @@ class MainWindow(QMainWindow):
         self.preview_running = True
         self.preview_token += 1
         s = self.current_settings()
-        busy_text = "AI is calculating depth …" if (s.depth_method == DEPTH_AI and self.ai and
+        busy_text = "3D Deep is calculating depth …" if (s.depth_method == DEPTH_AI and self.ai and
                                               not any(k[0] == self.file_gen for k in self.depth_cache)) \
             else "calculating …"
         self.lbl_busy.setText(busy_text)
@@ -634,7 +634,7 @@ class MainWindow(QMainWindow):
         if self.preview_pending:
             self.run_preview()
 
-    # ------------------------------------------------------------ AI model
+    # ------------------------------------------------------------ 3D Deep model
     def choose_model_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Choose MiDaS model (ONNX)", str(Path.home()),
                                               "ONNX model (*.onnx)")
@@ -649,9 +649,9 @@ class MainWindow(QMainWindow):
         if mode == "download":
             self.ai_progress.setRange(0, 0)
             self.ai_progress.show()
-            self.lbl_status.setText("Downloading AI model …")
+            self.lbl_status.setText("Downloading 3D Deep model …")
         else:
-            self.lbl_status.setText("Loading AI model …")
+            self.lbl_status.setText("Loading 3D Deep model …")
         w = ModelWorker(mode, local_file, self)
         w.progress.connect(self._on_model_progress)
         w.ready.connect(self._on_model_ready)
@@ -665,18 +665,18 @@ class MainWindow(QMainWindow):
         if total > 0:
             self.ai_progress.setRange(0, 1000)
             self.ai_progress.setValue(int(done * 1000 / total))
-            self.lbl_status.setText(f"Downloading AI model … {done / 1e6:.0f} of {total / 1e6:.0f} MB")
+            self.lbl_status.setText(f"Downloading 3D Deep model … {done / 1e6:.0f} of {total / 1e6:.0f} MB")
 
     def _on_model_ready(self, ai):
         self.ai = ai
-        self.lbl_status.setText(f"AI depth ready ({depth_ai.MODEL_INFO}).")
+        self.lbl_status.setText(f"3D Deep ready ({depth_ai.MODEL_INFO}).")
         self._update_dependent()
         self.schedule_preview(0)
 
     def _on_model_failed(self, msg: str):
-        self.lbl_status.setText("AI model not available.")
+        self.lbl_status.setText("3D Deep model not available.")
         QMessageBox.warning(self, APP_NAME,
-                            "The AI model could not be loaded.\n\n" + msg +
+                            "The 3D Deep model could not be loaded.\n\n" + msg +
                             "\n\nAlternatively, download the file “model-small.onnx” from the MiDaS project page "
                             "(github.com/isl-org/MiDaS, release v2_1) and load it via “Choose model file …”.")
 
@@ -697,7 +697,7 @@ class MainWindow(QMainWindow):
         if s.depth_method == DEPTH_AI and s.source_type == SOURCE_2D and self.ai is None:
             r = QMessageBox.question(
                 self, APP_NAME,
-                "The AI model is not loaded yet.\n\nExport with the “Perspective” method instead?")
+                "The 3D Deep model is not loaded yet.\n\nExport with the “Perspective” method instead?")
             if r != QMessageBox.StandardButton.Yes:
                 return
             s.depth_method = DEPTH_PERSPECTIVE

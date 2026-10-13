@@ -22,7 +22,7 @@ The programs are not digitally signed. Windows: if you see “Windows protected 
 - Converts **images** (JPG, PNG, BMP, TIFF, WEBP) and **videos** (MP4, MOV, MKV, AVI) into anaglyph 3D.
 - Three methods for regular 2D material:
   - **Perspective** – fast depth approximation without AI
-  - **AI depth (MiDaS)** – real per-frame depth estimation, runs offline on your own computer
+  - **3D Deep (MiDaS)** – real per-frame depth estimation, runs offline on your own computer
   - **Classic offset** – the well-known Photoshop/GIMP method (shifting a color channel)
 - Existing 3D material: **side-by-side**, **side-by-side crossed** and **over/under**.
 - **Depth (offset)** and **screen plane** freely adjustable, swap eyes, automatic edge cropping.
@@ -64,12 +64,12 @@ The finished program is then in `dist/` (Windows: `Anaglyph Studio.exe`, macOS: 
 
 **All three systems at once:** on GitHub, open *Actions → “Build apps” → Run workflow*.
 GitHub builds the Windows, macOS and Linux versions, tests each of them automatically
-(conversion, AI depth, user interface) and publishes them as a release
+(conversion, 3D Deep, user interface) and publishes them as a release
 (`.github/workflows/build.yml`).
 
-## AI depth
+## 3D Deep
 
-The first time you choose “AI depth”, the program downloads the **MiDaS v2.1 small** model
+The first time you choose “3D Deep”, the program downloads the **MiDaS v2.1 small** model
 (approx. 65 MB, MIT license) and stores it in your user folder:
 
 - Windows: `%APPDATA%\IT-DUMMKOEPFEN\Anaglyph Studio\`
@@ -85,7 +85,7 @@ and load it in the program via “Choose model file …”.
 main.py                     start file
 anaglyph_studio/
   engine.py                 depth, views, anaglyph color mixing (no UI)
-  depth_ai.py               AI depth estimation (MiDaS / ONNX)
+  depth_ai.py               3D Deep estimation (MiDaS / ONNX)
   media.py                  reading, FFmpeg encoding, audio, frame rate
   gui/                      user interface (PySide6): window, preview, help, info, self-test
   assets/                   icons (PNG, ICO, ICNS)

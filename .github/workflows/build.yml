@@ -8,7 +8,7 @@ on:
     inputs:
       version:
         description: "Version number for the release"
-        default: "1.1.0"
+        default: "1.1.1"
   push:
     tags: ["v*"]
 
@@ -97,7 +97,7 @@ jobs:
         id: v
         run: |
           if [ "${{ github.ref_type }}" = "tag" ]; then echo "tag=${{ github.ref_name }}" >> $GITHUB_OUTPUT;
-          else echo "tag=v${{ github.event.inputs.version || '1.1.0' }}" >> $GITHUB_OUTPUT; fi
+          else echo "tag=v${{ github.event.inputs.version || '1.1.1' }}" >> $GITHUB_OUTPUT; fi
       - name: Store test results and screenshots (branch selftest)
         run: |
           mkdir pub
@@ -132,4 +132,4 @@ jobs:
 
             The programs are not digitally signed. Windows: if you see “Windows protected your PC”,
             click *More info → Run anyway*. macOS: right-click the app → *Open*.
-            Every version was tested automatically before publishing (conversion, AI depth, user interface).
+            Every version was tested automatically before publishing (conversion, 3D Deep, user interface).

@@ -4,6 +4,6 @@ A program by IT-DUMMKÖPFEN. Free for private use.
 """
 
 APP_NAME = "Anaglyph Studio"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 PUBLISHER = "IT-DUMMKÖPFEN"
 PUBLISHER_ASCII = "IT-DUMMKOEPFEN"  # for folder names

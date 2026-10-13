@@ -60,7 +60,7 @@ class PreviewWorker(QThread):
             s = self.settings
             note = ""
             if s.depth_method == DEPTH_AI and self.ai is None and s.source_type == "2d":
-                note = "AI model not loaded – preview uses “Perspective”."
+                note = "3D Deep model not loaded – preview uses “Perspective”."
             out_w, out_h = media.output_size_for(self.info, s)
             max_w = PREVIEW_MAX_WIDTH if len(self.frames) == 1 else PREVIEW_MAX_WIDTH // 2 + 160
             scale = min(1.0, max_w / float(out_w))
@@ -126,7 +126,7 @@ class ExportWorker(QThread):
 
 
 class ModelWorker(QThread):
-    """Downloads the AI model (or installs a local file) and loads it."""
+    """Downloads the 3D Deep model (or installs a local file) and loads it."""
     progress = Signal(int, int)
     ready = Signal(object)              # MidasDepth
     failed = Signal(str)

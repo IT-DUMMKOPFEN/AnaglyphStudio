@@ -70,13 +70,13 @@ def run_selftest(app, icon, outdir: str) -> int:
         media.save_image(str(src_image), frame)
         report.append("Test media created: OK")
 
-        # --- AI model (optional)
+        # --- 3D Deep model (optional)
         ai = None
         if os.environ.get("ANAGLYPH_SELFTEST_AI") == "1":
             if not depth_ai.model_available():
                 depth_ai.download_model()
             ai = depth_ai.MidasDepth()
-            report.append("AI model (MiDaS) loaded: OK")
+            report.append("3D Deep model (MiDaS) loaded: OK")
 
         # --- convert video
         info = media.probe(str(src_video))

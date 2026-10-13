@@ -36,7 +36,7 @@ and overlay them.</p>
  <i>one</i> plane behind or in front of the screen – nice, but without real depth layering.</li>
  <li><b>Perspective (fast)</b>: the program estimates a depth map using simple rules (the bottom is usually near,
  the top far, the subject in the center a bit closer) and shifts every pixel individually.</li>
- <li><b>AI depth (MiDaS)</b>: a neural network estimates how far away every pixel is. This gives by far the most
+ <li><b>3D Deep (MiDaS)</b>: a neural network estimates how far away every pixel is. This gives by far the most
  convincing depth from 2D material. Runs completely offline on your computer.</li>
 </ul>
 
@@ -80,7 +80,7 @@ HELP_PROGRAM = f"""
  <b>Side-by-side</b>: left image on the left, right image on the right (full and half SBS are detected automatically).<br>
  <b>Side-by-side crossed</b>: like above, but swapped right|left (cross-view material).<br>
  <b>Over/under</b>: left image on top, right image at the bottom.</td></tr>
-<tr><td>3D method</td><td>Classic offset, Perspective or AI depth (see “3D basics”). 2D sources only.</td></tr>
+<tr><td>3D method</td><td>Classic offset, Perspective or 3D Deep (see “3D basics”). 2D sources only.</td></tr>
 <tr><td>Depth (offset)</td><td>Maximum offset as a percentage of the image width. This makes the preview look exactly
  like the finished video, whatever the resolution. Recommended: 1.5 – 3&nbsp;%. Too much causes double images and
  headaches.</td></tr>
@@ -111,8 +111,8 @@ HELP_PROGRAM = f"""
 <p><b>3D</b> shows the finished anaglyph, <b>Depth map</b> shows the calculated depth
 (bright = near, dark = far) and <b>Original</b> shows the source material.</p>
 
-<h3>Setting up AI depth</h3>
-<p>The first time you choose <i>AI depth</i>, the MiDaS model (approx. 65&nbsp;MB) is downloaded once and stored in
+<h3>Setting up 3D Deep</h3>
+<p>The first time you choose <i>3D Deep</i>, the MiDaS model (approx. 65&nbsp;MB) is downloaded once and stored in
 your user folder. Without internet access you can load an existing <code>model-small.onnx</code> file via
 <i>Choose model file …</i>. After that everything works offline.</p>
 
@@ -133,7 +133,7 @@ HELP_TIPS = """
  <li>Start with little depth (approx. 2&nbsp;%) and increase it slowly.</li>
  <li>Set the screen plane so the picture tends to lie behind the screen – that is more comfortable in the long run.</li>
  <li>Calm shots with a clear foreground and background work best. Fast pans are tiring.</li>
- <li>For 2D material, <b>AI depth</b> gives by far the best result.</li>
+ <li>For 2D material, <b>3D Deep</b> gives by far the best result.</li>
  <li>Don't make the room too bright and don't set the screen too dark.</li>
 </ul>
 <h3>Problems</h3>
@@ -147,7 +147,7 @@ HELP_TIPS = """
 <tr><td>Smeared image edges</td><td>Enable “Crop edges cleanly”.</td></tr>
 <tr><td>Video has no sound</td><td>Check “Keep audio”. Some exotic audio formats are converted to AAC – if that fails,
  the video is saved without sound and a notice is shown.</td></tr>
-<tr><td>AI model does not load</td><td>Check your internet connection/firewall or load the file manually.</td></tr>
+<tr><td>3D Deep model does not load</td><td>Check your internet connection/firewall or load the file manually.</td></tr>
 <tr><td>Conversion takes a long time</td><td>4K and H.265 are demanding. For tests use 720p/1080p and H.264.</td></tr>
 </table>
 """

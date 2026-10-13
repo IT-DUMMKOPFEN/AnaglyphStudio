@@ -264,7 +264,7 @@ class PreviewArea(QWidget):
 
 
 class Notice(QFrame):
-    """Notice box with text and optional buttons (e.g. load AI model)."""
+    """Notice box with text and optional buttons (e.g. load 3D Deep model)."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
