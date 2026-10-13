@@ -52,6 +52,11 @@ def run() -> int:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"{PUBLISHER_ASCII}.AnaglyphStudio")
         except Exception:  # noqa: BLE001
             pass
+    selftest_dir = None
+    if "--selftest" in sys.argv:  # automatischer Funktionstest (für den Build)
+        i = sys.argv.index("--selftest")
+        selftest_dir = sys.argv[i + 1] if i + 1 < len(sys.argv) else os.getcwd()
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
@@ -62,6 +67,10 @@ def run() -> int:
     app.setStyleSheet(style.STYLESHEET)
     icon = app_icon()
     app.setWindowIcon(icon)
+
+    if selftest_dir is not None:
+        from .selftest import run_selftest
+        return run_selftest(app, icon, selftest_dir)
 
     from .main_window import MainWindow  # erst nach QApplication importieren
     win = MainWindow(icon)
