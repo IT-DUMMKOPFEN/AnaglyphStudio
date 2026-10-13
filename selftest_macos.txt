@@ -1,0 +1,14 @@
+Anaglyph Studio 1.0.0 – Selbsttest
+System: macOS-26.6.2-arm64-arm-64bit / Python 3.12.10
+FFmpeg: /Users/runner/work/AnaglyphStudio/AnaglyphStudio/dist/Anaglyph Studio.app/Contents/Frameworks/imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v7.1
+Testmedien erzeugt: OK
+KI-Modell (MiDaS) geladen: OK
+Eingabe: 640x360, 30000/1001 fps, Ton=True
+Video h264/mp4: 1280x720, 30000/1001 fps, Ton=True -> OK 
+Video h265/mkv: 1280x720, 30000/1001 fps, Ton=True -> OK 
+Video prores/mov: 1280x720, 30000/1001 fps, Ton=True -> OK 
+Bild umgewandelt: OK
+Fenster mit Bild-Vorschau: OK
+Fenster mit Video-Vorschau (4 Bilder): OK
+Hilfe- und Info-Fenster: OK
+ERGEBNIS: OK

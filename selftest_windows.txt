@@ -1,0 +1,14 @@
+Anaglyph Studio 1.0.0 – Selbsttest
+System: Windows-2025Server-10.0.26100-SP0 / Python 3.12.10
+FFmpeg: D:\a\AnaglyphStudio\AnaglyphStudio\dist\Anaglyph Studio\_internal\imageio_ffmpeg\binaries\ffmpeg-win-x86_64-v7.1.exe
+Testmedien erzeugt: OK
+KI-Modell (MiDaS) geladen: OK
+Eingabe: 640x360, 30000/1001 fps, Ton=True
+Video h264/mp4: 1280x720, 30000/1001 fps, Ton=True -> OK 
+Video h265/mkv: 1280x720, 30000/1001 fps, Ton=True -> OK 
+Video prores/mov: 1280x720, 30000/1001 fps, Ton=True -> OK 
+Bild umgewandelt: OK
+Fenster mit Bild-Vorschau: OK
+Fenster mit Video-Vorschau (4 Bilder): OK
+Hilfe- und Info-Fenster: OK
+ERGEBNIS: OK
