@@ -362,21 +362,29 @@ class MainWindow(QMainWindow):
         self.lbl_accel = QLabel("Acceleration")
         self.lbl_accel.setObjectName("FieldLabel")
         c.body.addWidget(self.lbl_accel)
-        self.chk_gpu = QCheckBox("Graphics card for 3D Deep (checking …)")
+        self.chk_gpu = QCheckBox("Graphics card for 3D Deep")
         self.chk_gpu.setChecked(True)
         self.chk_gpu.setEnabled(False)
-        self.chk_hw = QCheckBox("Hardware video encoder (checking …)")
+        self.lbl_gpu = QLabel("checking …")
+        self.chk_hw = QCheckBox("Hardware video encoder")
         self.chk_hw.setChecked(True)
         self.chk_hw.setEnabled(False)
+        self.lbl_hw = QLabel("checking …")
+        for lab in (self.lbl_gpu, self.lbl_hw):
+            lab.setObjectName("Hint")
+            lab.setWordWrap(True)
+            lab.setContentsMargins(26, 0, 0, 2)
         c.body.addWidget(self.chk_gpu)
+        c.body.addWidget(self.lbl_gpu)
         c.body.addWidget(self.chk_hw)
+        c.body.addWidget(self.lbl_hw)
         self.lbl_output = QLabel("")
         self.lbl_output.setObjectName("InfoText")
         self.lbl_output.setWordWrap(True)
         c.body.addSpacing(4)
         c.body.addWidget(self.lbl_output)
         self.video_only = [self.lbl_codec, self.cb_codec, self.lbl_quality, self.cb_quality,
-                           self.chk_audio, self.chk_444, self.chk_hw]
+                           self.chk_audio, self.chk_444, self.chk_hw, self.lbl_hw]
         lay.addWidget(c)
         lay.addStretch(1)
 
@@ -625,8 +633,10 @@ class MainWindow(QMainWindow):
                 lossless = codec == "ffv1"
                 self.cb_quality.setEnabled(codec in ("h264", "h265"))
                 self.chk_444.setEnabled(not lossless)
-                self.chk_444.setText("Full color resolution 4:4:4" + (" (always with FFV1)" if lossless else
-                                     " (ProRes 4444)" if codec == "prores" else ""))
+                self.chk_444.setToolTip(
+                    "FFV1 always keeps the full color resolution." if lossless else
+                    "Saved as ProRes 4444." if codec == "prores" else
+                    "Cleaner red/cyan edges, but larger files and\nnot every player can play it.")
                 self.chk_audio.setEnabled(bool(self.info is None or self.info.has_audio))
             self.trim_box.setVisible(self._is_video())
             for w in self.trim_widgets:
@@ -711,11 +721,11 @@ class MainWindow(QMainWindow):
         self._updating = True
         try:
             if gpu_label:
-                self.chk_gpu.setText(f"Graphics card for 3D Deep ({gpu_label})")
+                self.lbl_gpu.setText(f"{gpu_label} – used when it is faster than the processor")
                 self.chk_gpu.setEnabled(True)
                 self.chk_gpu.setChecked(self.store.value("use_gpu", "true") in (True, "true"))
             else:
-                self.chk_gpu.setText("Graphics card for 3D Deep (not available – processor is used)")
+                self.lbl_gpu.setText("Not available – the processor is used.")
                 self.chk_gpu.setChecked(False)
                 self.chk_gpu.setEnabled(False)
         finally:
@@ -728,13 +738,14 @@ class MainWindow(QMainWindow):
         codec = self.cb_codec.currentData()
         enc = self.hw_encoders.get(codec) if codec in ("h264", "h265") else None
         if enc:
-            self.chk_hw.setText(f"Hardware video encoder – faster ({enc[1]})")
+            self.lbl_hw.setText(f"{enc[1]} – much faster" +
+                                (" (not with 4:4:4)" if self.chk_444.isChecked() else ""))
             self.chk_hw.setEnabled(not self.chk_444.isChecked())
         elif not self.hw_encoders:
-            self.chk_hw.setText("Hardware video encoder (not available)")
+            self.lbl_hw.setText("Not available – the software encoder is used.")
             self.chk_hw.setEnabled(False)
         else:
-            self.chk_hw.setText("Hardware video encoder (only for H.264 / H.265)")
+            self.lbl_hw.setText("Only for H.264 and H.265.")
             self.chk_hw.setEnabled(False)
 
     def _on_gpu_toggled(self, on: bool):

@@ -64,17 +64,23 @@ jobs:
         run: |
           $p = Start-Process -FilePath "dist\Anaglyph Studio\Anaglyph Studio.exe" -ArgumentList @('--selftest', "$PWD\selftest") -Wait -PassThru
           Get-Content selftest\selftest_*.txt
+          $m = ((Get-Content selftest\selftest_*.txt) -replace '%', '%25') -join '%0A'
+          Write-Output "::notice title=Self-test ${{ matrix.tag }}::$m"
           if ($p.ExitCode -ne 0) { exit 1 }
       - name: Self-test (macOS)
         if: runner.os == 'macOS'
         run: |
           "dist/Anaglyph Studio.app/Contents/MacOS/Anaglyph Studio" --selftest "$PWD/selftest"; rc=$?
-          cat selftest/selftest_*.txt; exit $rc
+          cat selftest/selftest_*.txt
+          echo "::notice title=Self-test ${{ matrix.tag }}::$(sed -e 's/%/%25/g' selftest/selftest_*.txt | awk '{printf "%s%%0A", $0}')"
+          exit $rc
       - name: Self-test (Linux)
         if: runner.os == 'Linux'
         run: |
           "dist/Anaglyph Studio/Anaglyph Studio" --selftest "$PWD/selftest"; rc=$?
-          cat selftest/selftest_*.txt; exit $rc
+          cat selftest/selftest_*.txt
+          echo "::notice title=Self-test ${{ matrix.tag }}::$(sed -e 's/%/%25/g' selftest/selftest_*.txt | awk '{printf "%s%%0A", $0}')"
+          exit $rc
       - uses: actions/upload-artifact@v4
         if: always()
         with:
