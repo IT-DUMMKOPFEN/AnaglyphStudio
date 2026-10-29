@@ -2,25 +2,29 @@
 from __future__ import annotations
 
 import json
-import os
+import math
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
+from PySide6.QtCore import QSettings, Qt, QTime, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
-                               QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton, QScrollArea,
-                               QSizePolicy, QSplitter, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame,
+                               QHBoxLayout, QInputDialog, QLabel, QMainWindow, QMenu, QMessageBox,
+                               QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QSplitter,
+                               QTimeEdit, QVBoxLayout, QWidget)
 
 from .. import APP_NAME, PUBLISHER, PUBLISHER_ASCII, depth_ai, media
-from ..engine import (COLOR_DUBOIS, COLOR_FULL, COLOR_GRAY, COLOR_HALF, COLOR_OPTIMIZED, DEPTH_AI,
-                      DEPTH_CLASSIC, DEPTH_PERSPECTIVE, GLASSES_RED_BLUE, GLASSES_RED_CYAN,
-                      GLASSES_RED_GREEN, SOURCE_2D, SOURCE_OU, SOURCE_SBS, SOURCE_SBS_CROSS,
-                      STEREO_SOURCES, Settings)
+from ..engine import (AI_METHODS, COLOR_DUBOIS, COLOR_FULL, COLOR_GRAY, COLOR_HALF, COLOR_OPTIMIZED,
+                      DEPTH_AI, DEPTH_AI_FAST, DEPTH_CLASSIC, DEPTH_PERSPECTIVE, GLASSES_RED_BLUE,
+                      GLASSES_RED_CYAN, GLASSES_RED_GREEN, LAYOUT_ANAGLYPH, LAYOUT_HOU, LAYOUT_HSBS,
+                      LAYOUT_SBS, SOURCE_2D, SOURCE_OU, SOURCE_SBS, SOURCE_SBS_CROSS, STEREO_SOURCES,
+                      Settings)
 from . import style
 from .app import ASSETS
+from .batch_dialog import BatchDialog
 from .dialogs import HelpDialog, InfoDialog
 from .widgets import Card, DropZone, Notice, PreviewArea, ValueSlider, to_qimage
-from .workers import ExportWorker, LoadWorker, ModelWorker, PreviewWorker
+from .workers import (ExportWorker, GrabWorker, HardwareWorker, LoadWorker, ModelWorker,
+                      PreviewWorker)
 
 SOURCE_ITEMS = [
     ("2D – regular image or video", SOURCE_2D),
@@ -29,9 +33,16 @@ SOURCE_ITEMS = [
     ("3D over/under (top = left)", SOURCE_OU),
 ]
 METHOD_ITEMS = [
-    ("Perspective – fast", DEPTH_PERSPECTIVE),
-    ("3D Deep (MiDaS) – best quality", DEPTH_AI),
+    ("3D Deep – best quality", DEPTH_AI),
+    ("3D Deep Fast – quicker", DEPTH_AI_FAST),
+    ("Perspective – no download", DEPTH_PERSPECTIVE),
     ("Classic offset – like Photoshop", DEPTH_CLASSIC),
+]
+LAYOUT_ITEMS = [
+    ("Anaglyph – red-cyan glasses", LAYOUT_ANAGLYPH),
+    ("Side-by-side – VR headsets", LAYOUT_SBS),
+    ("Half side-by-side – 3D TVs", LAYOUT_HSBS),
+    ("Half over/under – 3D TVs", LAYOUT_HOU),
 ]
 GLASSES_ITEMS = [
     ("Red / Cyan (standard)", GLASSES_RED_CYAN),
@@ -59,6 +70,7 @@ QUALITY_ITEMS = [
     ("Small", "small"),
 ]
 IMAGE_FORMATS = [("PNG (lossless)", "png"), ("JPG (small)", "jpg")]
+MODEL_LABELS = {DEPTH_AI: "3D Deep", DEPTH_AI_FAST: "3D Deep Fast"}
 
 
 def _combo(items) -> QComboBox:
@@ -81,25 +93,53 @@ def _num(v: float, digits: int = 1) -> str:
     return f"{v:.{digits}f}"
 
 
+def _fps_text(v: float) -> str:
+    return _num(v, 3).rstrip("0").rstrip(".")
+
+
+def _time_edit() -> QTimeEdit:
+    t = QTimeEdit()
+    t.setDisplayFormat("H:mm:ss")
+    t.setTime(QTime(0, 0, 0))
+    t.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    return t
+
+
+def _secs(t: QTime) -> float:
+    return t.hour() * 3600 + t.minute() * 60 + t.second() + t.msec() / 1000.0
+
+
+def _qtime(sec: float) -> QTime:
+    sec = max(0, int(sec))
+    return QTime(min(23, sec // 3600), (sec % 3600) // 60, sec % 60)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, icon: QIcon):
         super().__init__()
         self.icon = icon
         self.setWindowTitle(f"{APP_NAME} – {PUBLISHER}")
         self.setWindowIcon(icon)
-        self.setMinimumSize(1000, 660)
-        self.resize(1260, 800)
+        self.setMinimumSize(1000, 680)
+        self.resize(1280, 820)
         self.setAcceptDrops(True)
 
         self.store = QSettings(PUBLISHER_ASCII, APP_NAME)
         self.info: media.MediaInfo | None = None
-        self.frames: list = []
+        self.frames: list = []            # overview frames [(time, image)]
+        self.single = None                # (time, image) at the free preview position
+        self.preview_mode = "overview"    # "overview" (4 frames) or "single"
         self.file_gen = 0
+        self.range_gen = 0
         self.depth_cache: dict = {}
-        self.ai = None
+        self.ai_models: dict = {}
         self.view_mode = "anaglyph"
+        self.gpu_label = None
+        self.hw_encoders: dict = {}
+        self.hw_checked = False
 
         self.preview_token = 0
+        self.grab_token = 0
         self.preview_running = False
         self.preview_pending = False
         self.loading = False
@@ -110,15 +150,27 @@ class MainWindow(QMainWindow):
 
         self._load_worker = None
         self._preview_worker = None
+        self._grab_worker = None
+        self._range_worker = None
         self.preview_timer = QTimer(self)
         self.preview_timer.setSingleShot(True)
         self.preview_timer.timeout.connect(self.run_preview)
+        self.scrub_timer = QTimer(self)
+        self.scrub_timer.setSingleShot(True)
+        self.scrub_timer.timeout.connect(self._grab_scrub_frame)
+        self.range_timer = QTimer(self)
+        self.range_timer.setSingleShot(True)
+        self.range_timer.timeout.connect(self._reload_range_frames)
 
         self._build_ui()
         self._build_actions()
         self._restore()
         self._updating = False
         self._update_dependent()
+
+        self._hw_worker = HardwareWorker(self)
+        self._hw_worker.detected.connect(self._on_hardware)
+        self._hw_worker.start()
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self):
@@ -138,7 +190,7 @@ class MainWindow(QMainWindow):
         split.addWidget(self._build_preview())
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
-        split.setSizes([380, 880])
+        split.setSizes([390, 890])
         rl.addWidget(split, 1)
         rl.addWidget(self._build_bottom())
         self.setCentralWidget(root)
@@ -157,7 +209,7 @@ class MainWindow(QMainWindow):
         col.setSpacing(0)
         t = QLabel(APP_NAME)
         t.setObjectName("AppTitle")
-        s = QLabel(f"3D images and videos for red-cyan glasses · by {PUBLISHER}")
+        s = QLabel(f"3D images and videos for red-cyan glasses, VR and 3D TVs · by {PUBLISHER}")
         s.setObjectName("AppSubtitle")
         col.addWidget(t)
         col.addWidget(s)
@@ -184,8 +236,8 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setMinimumWidth(340)
-        scroll.setMaximumWidth(460)
+        scroll.setMinimumWidth(350)
+        scroll.setMaximumWidth(470)
         inner = QWidget()
         inner.setObjectName("Sidebar")
         lay = QVBoxLayout(inner)
@@ -208,6 +260,41 @@ class MainWindow(QMainWindow):
         c.body.addWidget(self.lbl_fileinfo)
         self.cb_source = _combo(SOURCE_ITEMS)
         c.add_field("Type of source", self.cb_source)
+
+        # part of the video
+        self.trim_box = QWidget()
+        tl = QVBoxLayout(self.trim_box)
+        tl.setContentsMargins(0, 4, 0, 0)
+        tl.setSpacing(6)
+        self.chk_trim = QCheckBox("Convert only a part of the video")
+        tl.addWidget(self.chk_trim)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        self.lbl_from = QLabel("From")
+        self.lbl_from.setObjectName("FieldLabel")
+        self.te_start = _time_edit()
+        self.lbl_to = QLabel("to")
+        self.lbl_to.setObjectName("FieldLabel")
+        self.te_end = _time_edit()
+        for w in (self.lbl_from, self.te_start, self.lbl_to, self.te_end):
+            row.addWidget(w)
+        tl.addLayout(row)
+        row2 = QHBoxLayout()
+        row2.setSpacing(6)
+        self.btn_set_start = QPushButton("Start = preview position")
+        self.btn_set_end = QPushButton("End = preview position")
+        self.btn_set_start.clicked.connect(lambda: self._set_trim_from_position(True))
+        self.btn_set_end.clicked.connect(lambda: self._set_trim_from_position(False))
+        row2.addWidget(self.btn_set_start)
+        row2.addWidget(self.btn_set_end)
+        tl.addLayout(row2)
+        self.trim_widgets = [self.lbl_from, self.te_start, self.lbl_to, self.te_end,
+                             self.btn_set_start, self.btn_set_end]
+        self.chk_trim.toggled.connect(self._on_trim_changed)
+        self.te_start.timeChanged.connect(self._on_trim_changed)
+        self.te_end.timeChanged.connect(self._on_trim_changed)
+        self.trim_box.hide()
+        c.body.addWidget(self.trim_box)
         lay.addWidget(c)
 
         # --- 3D
@@ -215,16 +302,13 @@ class MainWindow(QMainWindow):
         self.cb_method = _combo(METHOD_ITEMS)
         self.lbl_method = c.add_field("3D method", self.cb_method)
         self.ai_notice = Notice()
-        self.ai_notice.text.setText(
-            "3D Deep needs the MiDaS model once (approx. 65 MB). "
-            "It is stored locally – after that everything runs offline.")
         self.btn_ai_dl = self.ai_notice.add_button("Download model", primary=True)
         self.btn_ai_file = self.ai_notice.add_button("Choose model file …")
         self.ai_progress = QProgressBar()
         self.ai_progress.setTextVisible(False)
         self.ai_progress.hide()
         self.ai_notice.layout().addWidget(self.ai_progress)
-        self.btn_ai_dl.clicked.connect(lambda: self.start_model("download"))
+        self.btn_ai_dl.clicked.connect(lambda: self.start_model("download", self.cb_method.currentData()))
         self.btn_ai_file.clicked.connect(self.choose_model_file)
         self.ai_notice.hide()
         c.body.addWidget(self.ai_notice)
@@ -238,10 +322,6 @@ class MainWindow(QMainWindow):
         self.lbl_plane_hint.setObjectName("Hint")
         self.lbl_plane_hint.setWordWrap(True)
         c.body.addWidget(self.lbl_plane_hint)
-        self.cb_glasses = _combo(GLASSES_ITEMS)
-        c.add_field("Glasses", self.cb_glasses)
-        self.cb_color = _combo(COLOR_ITEMS)
-        self.lbl_color = c.add_field("Color mode", self.cb_color)
         c.body.addSpacing(4)
         self.chk_swap = QCheckBox("Swap eyes (left ↔ right)")
         self.chk_crop = QCheckBox("Crop edges cleanly")
@@ -253,6 +333,12 @@ class MainWindow(QMainWindow):
 
         # --- Output
         c = Card("Output")
+        self.cb_layout = _combo(LAYOUT_ITEMS)
+        c.add_field("3D format", self.cb_layout)
+        self.cb_glasses = _combo(GLASSES_ITEMS)
+        self.lbl_glasses = c.add_field("Glasses", self.cb_glasses)
+        self.cb_color = _combo(COLOR_ITEMS)
+        self.lbl_color = c.add_field("Color mode", self.cb_color)
         self.cb_res = _combo(RES_ITEMS)
         _select(self.cb_res, "1080p")
         c.add_field("Resolution", self.cb_res)
@@ -270,24 +356,37 @@ class MainWindow(QMainWindow):
                                 "not every player can play it.")
         c.body.addWidget(self.chk_audio)
         c.body.addWidget(self.chk_444)
+        c.body.addSpacing(4)
+        self.lbl_accel = QLabel("Acceleration")
+        self.lbl_accel.setObjectName("FieldLabel")
+        c.body.addWidget(self.lbl_accel)
+        self.chk_gpu = QCheckBox("Graphics card for 3D Deep (checking …)")
+        self.chk_gpu.setChecked(True)
+        self.chk_gpu.setEnabled(False)
+        self.chk_hw = QCheckBox("Hardware video encoder (checking …)")
+        self.chk_hw.setChecked(True)
+        self.chk_hw.setEnabled(False)
+        c.body.addWidget(self.chk_gpu)
+        c.body.addWidget(self.chk_hw)
         self.lbl_output = QLabel("")
         self.lbl_output.setObjectName("InfoText")
         self.lbl_output.setWordWrap(True)
         c.body.addSpacing(4)
         c.body.addWidget(self.lbl_output)
         self.video_only = [self.lbl_codec, self.cb_codec, self.lbl_quality, self.cb_quality,
-                           self.chk_audio, self.chk_444]
+                           self.chk_audio, self.chk_444, self.chk_hw]
         lay.addWidget(c)
         lay.addStretch(1)
 
         self.sidebar_inner = inner
         scroll.setWidget(inner)
 
-        for w in (self.cb_source, self.cb_method, self.cb_glasses, self.cb_color, self.cb_res,
+        for w in (self.cb_source, self.cb_method, self.cb_layout, self.cb_glasses, self.cb_color, self.cb_res,
                   self.cb_format, self.cb_codec, self.cb_quality):
             w.currentIndexChanged.connect(self._on_changed)
-        for w in (self.chk_swap, self.chk_crop, self.chk_audio, self.chk_444):
+        for w in (self.chk_swap, self.chk_crop, self.chk_audio, self.chk_444, self.chk_hw):
             w.toggled.connect(self._on_changed)
+        self.chk_gpu.toggled.connect(self._on_gpu_toggled)
         self.sl_strength.valueChanged.connect(self._on_changed)
         self.sl_plane.valueChanged.connect(self._on_changed)
         return scroll
@@ -327,11 +426,36 @@ class MainWindow(QMainWindow):
         lay.addLayout(top)
         self.preview = PreviewArea()
         lay.addWidget(self.preview, 1)
-        hint = QLabel("Put on your glasses: red on the left, cyan on the right. For videos the preview shows four "
-                      "points in the film – click a frame to enlarge it.")
-        hint.setObjectName("Hint")
-        hint.setWordWrap(True)
-        lay.addWidget(hint)
+
+        # free preview position (videos)
+        self.scrub_box = QWidget()
+        sl = QHBoxLayout(self.scrub_box)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setSpacing(10)
+        self.btn_overview = QPushButton("4 frames")
+        self.btn_overview.setObjectName("Segment")
+        self.btn_overview.setCheckable(True)
+        self.btn_overview.setChecked(True)
+        self.btn_overview.setToolTip("Show four frames spread over the video")
+        self.btn_overview.clicked.connect(self._show_overview)
+        self.sl_pos = QSlider(Qt.Orientation.Horizontal)
+        self.sl_pos.setRange(0, 0)
+        self.sl_pos.setToolTip("Drag to see the 3D preview at any position in the video")
+        self.sl_pos.valueChanged.connect(self._on_scrub)
+        self.lbl_pos = QLabel("0:00 / 0:00")
+        self.lbl_pos.setObjectName("ValueLabel")
+        self.lbl_pos.setMinimumWidth(110)
+        self.lbl_pos.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        sl.addWidget(self.btn_overview)
+        sl.addWidget(self.sl_pos, 1)
+        sl.addWidget(self.lbl_pos)
+        self.scrub_box.hide()
+        lay.addWidget(self.scrub_box)
+
+        self.lbl_preview_hint = QLabel("")
+        self.lbl_preview_hint.setObjectName("Hint")
+        self.lbl_preview_hint.setWordWrap(True)
+        lay.addWidget(self.lbl_preview_hint)
         return w
 
     def _build_bottom(self) -> QWidget:
@@ -344,11 +468,17 @@ class MainWindow(QMainWindow):
         self.btn_reset.setToolTip("Reset all settings to their defaults")
         self.btn_reset.clicked.connect(self.reset_settings)
         lay.addWidget(self.btn_reset)
+        self.btn_presets = QPushButton("Presets ▾")
+        self.btn_presets.setToolTip("Save and load your own settings")
+        self.presets_menu = QMenu(self)
+        self.presets_menu.aboutToShow.connect(self._fill_presets_menu)
+        self.btn_presets.setMenu(self.presets_menu)
+        lay.addWidget(self.btn_presets)
         self.lbl_status = QLabel("Ready. Open an image or video.")
         self.lbl_status.setObjectName("Status")
         lay.addWidget(self.lbl_status, 1)
         self.progress = QProgressBar()
-        self.progress.setFixedWidth(260)
+        self.progress.setFixedWidth(240)
         self.progress.setRange(0, 1000)
         self.progress.setTextVisible(False)
         self.progress.hide()
@@ -357,6 +487,10 @@ class MainWindow(QMainWindow):
         self.btn_cancel.clicked.connect(self.cancel_export)
         self.btn_cancel.hide()
         lay.addWidget(self.btn_cancel)
+        self.btn_batch = QPushButton("Batch …")
+        self.btn_batch.setToolTip("Convert several files at once with the current settings")
+        self.btn_batch.clicked.connect(self.show_batch)
+        lay.addWidget(self.btn_batch)
         self.btn_export = QPushButton("Export …")
         self.btn_export.setObjectName("Primary")
         self.btn_export.setEnabled(False)
@@ -367,6 +501,7 @@ class MainWindow(QMainWindow):
     def _build_actions(self):
         for text, key, slot in (("Open", QKeySequence.StandardKey.Open, self.browse),
                                 ("Export", QKeySequence("Ctrl+E"), self.export),
+                                ("Batch", QKeySequence("Ctrl+B"), self.show_batch),
                                 ("Preview", QKeySequence("F5"), lambda: self.run_preview(force=True))):
             a = QAction(text, self)
             a.setShortcut(key)
@@ -387,7 +522,7 @@ class MainWindow(QMainWindow):
         return 1920
 
     def _fmt_strength(self, v: int) -> str:
-        if getattr(self, "_updating", True) and not hasattr(self, "cb_res"):
+        if not hasattr(self, "cb_res"):
             return f"{_num(v / 10)} %"
         px = int(round(v / 1000.0 * self._out_width()))
         return f"{_num(v / 10)} % · {px} px"
@@ -417,6 +552,9 @@ class MainWindow(QMainWindow):
             chroma444=self.chk_444.isChecked(),
             image_format=self.cb_format.currentData() if self._is_image() else
             (self.store.value("image_format", "png") or "png"),
+            output_layout=self.cb_layout.currentData(),
+            hw_encode=self.chk_hw.isChecked(),
+            use_gpu=self.chk_gpu.isChecked(),
         )
 
     def _container(self) -> str:
@@ -426,6 +564,9 @@ class MainWindow(QMainWindow):
 
     def _is_image(self) -> bool:
         return self.info is not None and self.info.kind == "image"
+
+    def _is_video(self) -> bool:
+        return self.info is not None and self.info.kind == "video"
 
     def _on_changed(self, *_):
         if self._updating:
@@ -445,7 +586,10 @@ class MainWindow(QMainWindow):
             method = self.cb_method.currentData()
             self.cb_method.setEnabled(not stereo)
             self.lbl_method.setEnabled(not stereo)
-            self.cb_color.setEnabled(self.cb_glasses.currentData() == GLASSES_RED_CYAN)
+            anaglyph = self.cb_layout.currentData() == LAYOUT_ANAGLYPH
+            for w in (self.cb_glasses, self.lbl_glasses):
+                w.setEnabled(anaglyph)
+            self.cb_color.setEnabled(anaglyph and self.cb_glasses.currentData() == GLASSES_RED_CYAN)
             self.lbl_color.setEnabled(self.cb_color.isEnabled())
             if stereo:
                 self.lbl_plane_hint.setText("Shifts the two views against each other. "
@@ -456,10 +600,7 @@ class MainWindow(QMainWindow):
             else:
                 self.lbl_plane_hint.setText("Which depth lies exactly on the screen. "
                                             "+ = picture lies behind it (comfortable), − = pops out.")
-            self.ai_notice.setVisible(not stereo and method == DEPTH_AI and self.ai is None)
-            if not stereo and method == DEPTH_AI and self.ai is None and depth_ai.model_available() \
-                    and self.model_worker is None:
-                QTimer.singleShot(0, lambda: self.start_model("load"))
+            self._update_ai_notice(stereo, method)
 
             # Output
             is_img = self._is_image()
@@ -485,26 +626,128 @@ class MainWindow(QMainWindow):
                 self.chk_444.setText("Full color resolution 4:4:4" + (" (always with FFV1)" if lossless else
                                      " (ProRes 4444)" if codec == "prores" else ""))
                 self.chk_audio.setEnabled(bool(self.info is None or self.info.has_audio))
+            self.trim_box.setVisible(self._is_video())
+            for w in self.trim_widgets:
+                w.setEnabled(self.chk_trim.isChecked())
+            self.scrub_box.setVisible(self._is_video())
+            self._update_hw_label()
             self._update_output_label()
+            self._update_preview_hint()
             self.sl_strength.refresh()
         finally:
             self._updating = False
+
+    def _update_ai_notice(self, stereo: bool, method: str):
+        needs = not stereo and method in AI_METHODS and method not in self.ai_models
+        if needs and depth_ai.model_available(method) and self.model_worker is None:
+            QTimer.singleShot(0, lambda m=method: self.start_model("load", m))
+        info = depth_ai.MODELS.get(method)
+        if needs and info:
+            if self.model_worker is not None and self.model_worker.key == method:
+                text = f"{MODEL_LABELS[method]}: loading the model {info['name']} …"
+            elif depth_ai.model_available(method):
+                text = f"{MODEL_LABELS[method]}: loading the model {info['name']} …"
+            else:
+                text = (f"{MODEL_LABELS[method]} needs the model {info['name']} once "
+                        f"(approx. {info['size_mb']} MB). It is stored locally – after that "
+                        f"everything runs offline.")
+            self.ai_notice.text.setText(text)
+            busy = self.model_worker is not None or depth_ai.model_available(method)
+            self.btn_ai_dl.setVisible(not depth_ai.model_available(method))
+            self.btn_ai_file.setVisible(not depth_ai.model_available(method))
+            self.btn_ai_dl.setEnabled(not busy)
+            self.btn_ai_file.setEnabled(not busy)
+        # check again: the model may have been loaded in the meantime
+        self.ai_notice.setVisible(not stereo and method in AI_METHODS and method not in self.ai_models)
+
+    def _trim_range(self):
+        """(start, end) in seconds when only a part is converted, otherwise (None, None)."""
+        if not (self._is_video() and self.chk_trim.isChecked()):
+            return None, None
+        return _secs(self.te_start.time()), _secs(self.te_end.time())
 
     def _update_output_label(self):
         if self.info is None:
             self.lbl_output.setText("")
             return
         s = self.current_settings()
-        w, h = media.output_size_for(self.info, s)
+        w, h = media.frame_size_for(self.info, s)
         if self.info.kind == "image":
             self.lbl_output.setText(f"Result: {w} × {h} px · {s.image_format.upper()}")
             return
-        txt = f"Result: {w} × {h} px · {_num(self.info.fps_float, 3).rstrip('0').rstrip('.')} fps (same as source)"
+        txt = f"Result: {w} × {h} px · {_fps_text(self.info.fps_float)} fps (same as source)"
+        a, b = self._trim_range()
+        if a is not None:
+            if b - a < 0.1:
+                txt += "\n⚠ The end of the part must be after its start."
+            else:
+                txt += f"\nPart: {media.format_time(a)} – {media.format_time(b)} ({media.format_time(b - a)})"
         if min(self.info.width, self.info.height) < 720 and s.resolution == "original":
             txt += "\nSource is smaller than 720p – it will be upscaled to 720p."
         if s.keep_audio and not self.info.has_audio:
             txt += "\nThe source has no audio track."
+        if s.output_layout == LAYOUT_SBS and w > 4096 and s.codec == "h264":
+            txt += "\nVery wide video – H.265 is recommended for VR headsets."
         self.lbl_output.setText(txt)
+
+    def _update_preview_hint(self):
+        layout = self.cb_layout.currentData()
+        if layout == LAYOUT_ANAGLYPH:
+            txt = "Put on your glasses: red on the left, cyan on the right."
+        elif layout == LAYOUT_SBS:
+            txt = "Side-by-side: left eye on the left, right eye on the right – for VR headsets and 3D players."
+        else:
+            txt = "Half side-by-side / over-under: switch your 3D TV to the matching 3D mode."
+        if self._is_video():
+            txt += " Drag the slider below the preview to see any position – click a frame to enlarge it."
+        self.lbl_preview_hint.setText(txt)
+
+    # ------------------------------------------------------------ Acceleration
+    def _on_hardware(self, gpu_label, encoders: dict):
+        self.gpu_label, self.hw_encoders = gpu_label, encoders or {}
+        self.hw_checked = True
+        self._updating = True
+        try:
+            if gpu_label:
+                self.chk_gpu.setText(f"Graphics card for 3D Deep ({gpu_label})")
+                self.chk_gpu.setEnabled(True)
+                self.chk_gpu.setChecked(self.store.value("use_gpu", "true") in (True, "true"))
+            else:
+                self.chk_gpu.setText("Graphics card for 3D Deep (not available – processor is used)")
+                self.chk_gpu.setChecked(False)
+                self.chk_gpu.setEnabled(False)
+        finally:
+            self._updating = False
+        self._update_hw_label()
+
+    def _update_hw_label(self):
+        if not self.hw_checked:
+            return  # detection still running ("checking …")
+        codec = self.cb_codec.currentData()
+        enc = self.hw_encoders.get(codec) if codec in ("h264", "h265") else None
+        if enc:
+            self.chk_hw.setText(f"Hardware video encoder – faster ({enc[1]})")
+            self.chk_hw.setEnabled(not self.chk_444.isChecked())
+        elif not self.hw_encoders:
+            self.chk_hw.setText("Hardware video encoder (not available)")
+            self.chk_hw.setEnabled(False)
+        else:
+            self.chk_hw.setText("Hardware video encoder (only for H.264 / H.265)")
+            self.chk_hw.setEnabled(False)
+
+    def _on_gpu_toggled(self, on: bool):
+        if self._updating:
+            return
+        self.store.setValue("use_gpu", "true" if on else "false")
+        # reload loaded models on the new device
+        keys = list(self.ai_models)
+        self.ai_models.clear()
+        self.depth_cache.clear()
+        self._update_dependent()
+        if keys:
+            method = self.cb_method.currentData()
+            key = method if method in keys else keys[0]
+            self.start_model("load", key)
 
     # ------------------------------------------------------------ Loading files
     def browse(self):
@@ -542,7 +785,7 @@ class MainWindow(QMainWindow):
         self.btn_export.setEnabled(False)
         self.lbl_status.setText(f"Loading “{Path(path).name}” …")
         self.preview.set_message("Loading file …")
-        w = LoadWorker(path, self)
+        w = LoadWorker(path, parent=self)
         w.loaded.connect(self._on_loaded)
         w.failed.connect(self._on_load_failed)
         w.finished.connect(w.deleteLater)
@@ -552,7 +795,10 @@ class MainWindow(QMainWindow):
     def _on_loaded(self, info, frames):
         self.loading = False
         self.info, self.frames = info, frames
+        self.single = None
+        self.preview_mode = "overview"
         self.file_gen += 1
+        self.range_gen += 1
         self.depth_cache.clear()
         name = Path(info.path).name
         self.lbl_file.setText(name)
@@ -561,10 +807,10 @@ class MainWindow(QMainWindow):
         else:
             audio = f"Audio: {info.acodec.upper()}" if info.has_audio else "no audio"
             self.lbl_fileinfo.setText(
-                f"Video · {info.width} × {info.height} · {_num(info.fps_float, 3).rstrip('0').rstrip('.')} fps"
+                f"Video · {info.width} × {info.height} · {_fps_text(info.fps_float)} fps"
                 f" · {media.format_time(info.duration)} · {info.vcodec.upper()} · {audio}")
-        # Image format / container choice depending on the file type
         self._updating = True
+        # image format / container choice depending on the file type
         self.cb_format.clear()
         if info.kind == "image":
             for label, k in IMAGE_FORMATS:
@@ -574,7 +820,18 @@ class MainWindow(QMainWindow):
             for k, v in media.CONTAINERS.items():
                 self.cb_format.addItem(v["label"], k)
             _select(self.cb_format, self.store.value("container", "mp4"))
-        # Very wide videos are almost always full side-by-side
+            # trim range and preview position
+            end = _qtime(math.ceil(info.duration))
+            for te in (self.te_start, self.te_end):
+                te.setMaximumTime(end)
+            self.chk_trim.setChecked(False)
+            self.te_start.setTime(QTime(0, 0, 0))
+            self.te_end.setTime(end)
+            self.sl_pos.setRange(0, max(0, int(info.duration * 10)))
+            self.sl_pos.setValue(0)
+            self.btn_overview.setChecked(True)
+            self._update_pos_label()
+        # very wide videos are almost always full side-by-side
         if info.width / max(1, info.height) >= 3.0 and self.cb_source.currentData() == SOURCE_2D:
             _select(self.cb_source, SOURCE_SBS)
             self.lbl_status.setText("Very wide picture detected – source set to “side-by-side”.")
@@ -592,6 +849,73 @@ class MainWindow(QMainWindow):
         self.btn_export.setEnabled(self.info is not None)
         QMessageBox.critical(self, APP_NAME, msg)
 
+    # ------------------------------------------------------------ Part of the video
+    def _on_trim_changed(self, *_):
+        if self._updating or not self._is_video():
+            return
+        self._update_dependent()
+        self.range_timer.start(450)
+
+    def _set_trim_from_position(self, is_start: bool):
+        t = _qtime(self.sl_pos.value() / 10.0)
+        (self.te_start if is_start else self.te_end).setTime(t)
+
+    def _reload_range_frames(self):
+        if not self._is_video() or self._busy():
+            return
+        a, b = self._trim_range()
+        if a is not None and b - a < 0.1:
+            return
+        w = LoadWorker(self.info.path, info=self.info, start=a, end=b, parent=self)
+        w.loaded.connect(self._on_range_frames)
+        w.finished.connect(w.deleteLater)
+        self._range_worker = w
+        w.start()
+
+    def _on_range_frames(self, info, frames):
+        if self.info is None or info.path != self.info.path:
+            return
+        self.frames = frames
+        self.range_gen += 1
+        if self.preview_mode == "overview":
+            self.run_preview(force=True)
+
+    # ------------------------------------------------------------ Free preview position
+    def _update_pos_label(self):
+        if self.info is None:
+            return
+        self.lbl_pos.setText(f"{media.format_time(self.sl_pos.value() / 10.0)} / "
+                             f"{media.format_time(self.info.duration)}")
+
+    def _on_scrub(self, v: int):
+        if self._updating or not self._is_video():
+            return
+        self._update_pos_label()
+        self.scrub_timer.start(120)
+
+    def _grab_scrub_frame(self):
+        if not self._is_video():
+            return
+        self.grab_token += 1
+        w = GrabWorker(self.grab_token, self.info.path, self.sl_pos.value() / 10.0, self)
+        w.grabbed.connect(self._on_grabbed)
+        w.finished.connect(w.deleteLater)
+        self._grab_worker = w
+        w.start()
+
+    def _on_grabbed(self, token: int, t: float, frame):
+        if token != self.grab_token or frame is None:
+            return
+        self.single = (t, frame)
+        self.preview_mode = "single"
+        self.btn_overview.setChecked(False)
+        self.run_preview(force=True)
+
+    def _show_overview(self):
+        self.preview_mode = "overview"
+        self.btn_overview.setChecked(True)
+        self.run_preview(force=True)
+
     # ------------------------------------------------------------ Preview
     def _on_view(self, btn):
         self.view_mode = btn.property("mode")
@@ -600,6 +924,12 @@ class MainWindow(QMainWindow):
     def schedule_preview(self, delay: int = 160):
         if self.info is not None:
             self.preview_timer.start(delay)
+
+    def current_ai(self, s: Settings | None = None):
+        s = s or self.current_settings()
+        if s.source_type != SOURCE_2D or s.depth_method not in AI_METHODS:
+            return None
+        return self.ai_models.get(s.depth_method)
 
     def run_preview(self, force: bool = False):
         if self.info is None or not self.frames:
@@ -611,12 +941,17 @@ class MainWindow(QMainWindow):
         self.preview_running = True
         self.preview_token += 1
         s = self.current_settings()
-        busy_text = "3D Deep is calculating depth …" if (s.depth_method == DEPTH_AI and self.ai and
-                                              not any(k[0] == self.file_gen for k in self.depth_cache)) \
-            else "calculating …"
+        ai = self.current_ai(s)
+        if self.preview_mode == "single" and self.single is not None:
+            frames = [self.single]
+            keys = [(self.file_gen, "t", round(self.single[0], 2))]
+        else:
+            frames = self.frames
+            keys = [(self.file_gen, "overview", self.range_gen, i) for i in range(len(frames))]
+        busy_text = "3D Deep is calculating depth …" if ai is not None else "calculating …"
         self.lbl_busy.setText(busy_text)
-        w = PreviewWorker(self.preview_token, self.info, self.frames, s, self.view_mode,
-                          self.depth_cache, self.file_gen, self.ai, self)
+        w = PreviewWorker(self.preview_token, self.info, frames, s, self.view_mode,
+                          self.depth_cache, keys, ai, self)
         w.done.connect(self._on_preview)
         w.failed.connect(self._on_preview_failed)
         w.finished.connect(self._on_preview_finished)
@@ -645,73 +980,96 @@ class MainWindow(QMainWindow):
         if self.preview_pending:
             self.run_preview()
 
-    # ------------------------------------------------------------ 3D Deep model
+    # ------------------------------------------------------------ 3D Deep models
     def choose_model_file(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Choose MiDaS model (ONNX)", str(Path.home()),
-                                              "ONNX model (*.onnx)")
-        if path:
-            self.start_model("file", path)
-
-    def start_model(self, mode: str, local_file: str = ""):
-        if self.model_worker is not None:
+        key = self.cb_method.currentData()
+        if key not in AI_METHODS:
             return
-        self.btn_ai_dl.setEnabled(False)
-        self.btn_ai_file.setEnabled(False)
+        info = depth_ai.MODELS[key]
+        path, _ = QFileDialog.getOpenFileName(
+            self, f"Choose {info['name']} model ({info['source_file']})", str(Path.home()),
+            "ONNX model (*.onnx)")
+        if path:
+            self.start_model("file", key, path)
+
+    def start_model(self, mode: str, key: str, local_file: str = ""):
+        if self.model_worker is not None or key not in AI_METHODS:
+            return
+        if mode == "load" and key in self.ai_models:
+            return
         if mode == "download":
             self.ai_progress.setRange(0, 0)
             self.ai_progress.show()
-            self.lbl_status.setText("Downloading 3D Deep model …")
+            self.lbl_status.setText(f"Downloading the {MODEL_LABELS[key]} model …")
         else:
-            self.lbl_status.setText("Loading 3D Deep model …")
-        w = ModelWorker(mode, local_file, self)
+            self.lbl_status.setText(f"Loading the {MODEL_LABELS[key]} model …")
+        w = ModelWorker(mode, key, local_file, self.chk_gpu.isChecked() and self.gpu_label is not None, self)
         w.progress.connect(self._on_model_progress)
         w.ready.connect(self._on_model_ready)
         w.failed.connect(self._on_model_failed)
         w.finished.connect(self._on_model_finished)
         w.finished.connect(w.deleteLater)
         self.model_worker = w
+        self._update_dependent()
         w.start()
 
     def _on_model_progress(self, done: int, total: int):
         if total > 0:
             self.ai_progress.setRange(0, 1000)
             self.ai_progress.setValue(int(done * 1000 / total))
-            self.lbl_status.setText(f"Downloading 3D Deep model … {done / 1e6:.0f} of {total / 1e6:.0f} MB")
+            self.lbl_status.setText(f"Downloading model … {done / 1e6:.0f} of {total / 1e6:.0f} MB")
 
-    def _on_model_ready(self, ai):
-        self.ai = ai
-        self.lbl_status.setText(f"3D Deep ready ({depth_ai.MODEL_INFO}).")
-        self._update_dependent()
-        self.schedule_preview(0)
+    def _on_model_ready(self, key: str, model):
+        self.ai_models[key] = model
+        self.lbl_status.setText(f"{MODEL_LABELS[key]} ready – {model.name} on the {model.device}.")
 
-    def _on_model_failed(self, msg: str):
-        self.lbl_status.setText("3D Deep model not available.")
+    def _on_model_failed(self, key: str, msg: str):
+        self.lbl_status.setText(f"{MODEL_LABELS.get(key, '3D Deep')} model not available.")
+        info = depth_ai.MODELS.get(key, {})
         QMessageBox.warning(self, APP_NAME,
-                            "The 3D Deep model could not be loaded.\n\n" + msg +
-                            "\n\nAlternatively, download the file “model-small.onnx” from the MiDaS project page "
-                            "(github.com/isl-org/MiDaS, release v2_1) and load it via “Choose model file …”.")
+                            "The model could not be loaded.\n\n" + msg +
+                            f"\n\nAlternatively, download the file “{info.get('source_file', '')}” yourself "
+                            f"({info.get('url', '')}) and load it via “Choose model file …”.")
 
     def _on_model_finished(self):
         self.model_worker = None
         self.ai_progress.hide()
-        self.btn_ai_dl.setEnabled(True)
-        self.btn_ai_file.setEnabled(True)
+        self._update_dependent()
+        self.schedule_preview(0)
+        # load the other selected model if it is waiting
+        method = self.cb_method.currentData()
+        if method in AI_METHODS and method not in self.ai_models and depth_ai.model_available(method):
+            QTimer.singleShot(0, lambda: self.start_model("load", method))
 
     # ------------------------------------------------------------ Export
     def _busy(self) -> bool:
         return self.export_worker is not None or self.loading
 
+    def _settings_for_export(self) -> tuple[Settings, object] | None:
+        """Current settings plus model; asks if the 3D Deep model is missing."""
+        s = self.current_settings()
+        ai = self.current_ai(s)
+        if s.depth_method in AI_METHODS and s.source_type == SOURCE_2D and ai is None:
+            r = QMessageBox.question(
+                self, APP_NAME,
+                f"The {MODEL_LABELS[s.depth_method]} model is not loaded yet.\n\n"
+                "Use the “Perspective” method instead?")
+            if r != QMessageBox.StandardButton.Yes:
+                return None
+            s.depth_method = DEPTH_PERSPECTIVE
+        return s, ai
+
     def export(self):
         if self.info is None or self._busy():
             return
-        s = self.current_settings()
-        if s.depth_method == DEPTH_AI and s.source_type == SOURCE_2D and self.ai is None:
-            r = QMessageBox.question(
-                self, APP_NAME,
-                "The 3D Deep model is not loaded yet.\n\nExport with the “Perspective” method instead?")
-            if r != QMessageBox.StandardButton.Yes:
-                return
-            s.depth_method = DEPTH_PERSPECTIVE
+        a, b = self._trim_range()
+        if a is not None and b - a < 0.1:
+            QMessageBox.warning(self, APP_NAME, "The end of the part must be after its start.")
+            return
+        prepared = self._settings_for_export()
+        if prepared is None:
+            return
+        s, ai = prepared
         src = Path(self.info.path)
         if self.info.kind == "image":
             ext = s.image_format
@@ -720,13 +1078,13 @@ class MainWindow(QMainWindow):
             ext = s.container
             flt = f"{media.CONTAINERS[ext]['label']} video (*.{ext})"
         start_dir = self.store.value("export_dir", str(src.parent))
-        suggestion = str(Path(start_dir) / f"{src.stem}_3D.{ext}")
+        suffix = {"anaglyph": "3D", "sbs": "3D_SBS", "hsbs": "3D_HSBS", "hou": "3D_HOU"}.get(s.output_layout, "3D")
+        suggestion = str(Path(start_dir) / f"{src.stem}_{suffix}.{ext}")
         path, _ = QFileDialog.getSaveFileName(self, "Save 3D file", suggestion, flt)
         if not path:
             return
-        suffix = Path(path).suffix.lower()
         valid = {".jpg", ".jpeg"} if ext == "jpg" else {f".{ext}"}
-        if suffix not in valid:
+        if Path(path).suffix.lower() not in valid:
             path += f".{ext}"
         try:
             if Path(path).resolve() == src.resolve():
@@ -737,8 +1095,7 @@ class MainWindow(QMainWindow):
         self.store.setValue("export_dir", str(Path(path).parent))
         self._save()
 
-        ai = self.ai if (s.depth_method == DEPTH_AI and s.source_type == SOURCE_2D) else None
-        w = ExportWorker(self.info, path, s, ai, self)
+        w = ExportWorker(self.info, path, s, ai, a, b, self)
         w.progress.connect(self._on_export_progress)
         w.finished_ok.connect(self._on_export_done)
         w.failed.connect(self._on_export_failed)
@@ -759,8 +1116,9 @@ class MainWindow(QMainWindow):
     def _set_busy(self, busy: bool):
         self.sidebar_inner.setEnabled(not busy)
         self.btn_export.setEnabled(not busy and self.info is not None)
-        self.btn_refresh.setEnabled(not busy)
-        self.btn_reset.setEnabled(not busy)
+        for b in (self.btn_refresh, self.btn_reset, self.btn_presets, self.btn_batch, self.sl_pos,
+                  self.btn_overview, self.btn_theme):
+            b.setEnabled(not busy)
         for b in self.view_group.buttons():
             b.setEnabled(not busy)
         self.progress.setVisible(busy)
@@ -804,12 +1162,80 @@ class MainWindow(QMainWindow):
             self.btn_cancel.setEnabled(False)
             self.lbl_status.setText("Canceling …")
 
+    # ------------------------------------------------------------ Batch
+    def batch_context(self):
+        """Settings and model for the batch dialog (None if the user canceled)."""
+        return self._settings_for_export()
+
+    def show_batch(self):
+        if self._busy():
+            return
+        self._save()
+        dlg = BatchDialog(self, self.store)
+        dlg.exec()
+
     # ------------------------------------------------------------ Dialogs
     def show_help(self):
         HelpDialog(self).exec()
 
     def show_info(self):
         InfoDialog(self.icon, self).exec()
+
+    # ------------------------------------------------------------ Presets
+    def _presets(self) -> dict:
+        try:
+            data = json.loads(self.store.value("presets", "") or "{}")
+            return data if isinstance(data, dict) else {}
+        except (ValueError, TypeError):
+            return {}
+
+    def _fill_presets_menu(self):
+        m = self.presets_menu
+        m.clear()
+        m.addAction("Save current settings as preset …", lambda *_: self.save_preset())
+        presets = self._presets()
+        if presets:
+            m.addSeparator()
+            for name in sorted(presets, key=str.lower):
+                m.addAction(name, lambda *_, n=name: self.load_preset(n))
+            m.addSeparator()
+            sub = m.addMenu("Delete preset")
+            for name in sorted(presets, key=str.lower):
+                sub.addAction(name, lambda *_, n=name: self.delete_preset(n))
+
+    def save_preset(self, name: str | None = None):
+        if name is None:
+            name, ok = QInputDialog.getText(self, "Save preset", "Name of the preset:")
+            if not ok:
+                return
+        name = (name or "").strip()
+        if not name:
+            return
+        presets = self._presets()
+        if name in presets and self.isVisible():
+            r = QMessageBox.question(self, APP_NAME, f"Replace the preset “{name}”?")
+            if r != QMessageBox.StandardButton.Yes:
+                return
+        d = self.current_settings().to_dict()
+        d.pop("source_type", None)
+        presets[name] = d
+        self.store.setValue("presets", json.dumps(presets))
+        self.lbl_status.setText(f"Preset “{name}” saved.")
+
+    def load_preset(self, name: str):
+        d = self._presets().get(name)
+        if d is None:
+            return
+        s = Settings.from_dict(d)
+        s.source_type = self.cb_source.currentData()
+        self._apply_settings(s)
+        self.lbl_status.setText(f"Preset “{name}” loaded.")
+
+    def delete_preset(self, name: str):
+        presets = self._presets()
+        if presets.pop(name, None) is not None:
+            self.store.setValue("presets", json.dumps(presets))
+            self.lbl_status.setText(f"Preset “{name}” deleted.")
 
     # ------------------------------------------------------------ Saving
     def _restore(self):
@@ -821,6 +1247,7 @@ class MainWindow(QMainWindow):
             s = Settings.from_dict(json.loads(raw)) if raw else Settings()
         except (ValueError, TypeError):
             s = Settings()
+        s.source_type = SOURCE_2D  # the source type is deliberately not remembered
         self._apply_settings(s)
         self.store.setValue("codec", s.codec)
 
@@ -828,11 +1255,12 @@ class MainWindow(QMainWindow):
         """Show the given settings in the user interface."""
         self._updating = True
         try:
-            _select(self.cb_source, SOURCE_2D)  # the source type is deliberately not remembered
-            self._last_source_is_stereo = False
+            _select(self.cb_source, s.source_type)
+            self._last_source_is_stereo = s.source_type in STEREO_SOURCES
             _select(self.cb_method, s.depth_method)
             self.sl_strength.setValue(int(round(s.strength * 10)))
             self.sl_plane.setValue(s.plane)
+            _select(self.cb_layout, s.output_layout)
             _select(self.cb_glasses, s.glasses)
             _select(self.cb_color, s.color_mode)
             self.chk_swap.setChecked(s.swap_eyes)
@@ -844,16 +1272,18 @@ class MainWindow(QMainWindow):
             _select(self.cb_quality, s.quality)
             self.chk_audio.setChecked(s.keep_audio)
             self.chk_444.setChecked(s.chroma444)
+            self.chk_hw.setChecked(s.hw_encode)
         finally:
             self._updating = False
         self._update_dependent()
         self.schedule_preview()
 
     def reset_settings(self):
-        """Reset all settings to their defaults (the theme stays as it is)."""
+        """Reset all settings to their defaults (theme, presets and source type stay as they are)."""
         if self._busy():
             return
         defaults = Settings()
+        defaults.source_type = self.cb_source.currentData()
         self.store.setValue("codec", defaults.codec)
         self.store.setValue("container", defaults.container)
         self.store.setValue("image_format", defaults.image_format)
@@ -898,7 +1328,8 @@ class MainWindow(QMainWindow):
         if self.model_worker is not None:
             self.model_worker.cancel()
             self.model_worker.wait(5000)
-        for w in (self._load_worker, self._preview_worker):
+        for w in (self._load_worker, self._preview_worker, self._grab_worker, self._range_worker,
+                  self._hw_worker):
             try:
                 if w is not None and w.isRunning():
                     w.wait(10000)

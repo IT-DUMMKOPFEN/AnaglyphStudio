@@ -1,6 +1,10 @@
-# Builds Anaglyph Studio for Windows, macOS and Linux, tests the finished
-# programs automatically and publishes them as a release.
+# Builds Anaglyph Studio for Windows, macOS (Apple Silicon and Intel) and Linux,
+# tests every finished program automatically, creates installers and publishes a release.
 # Start: "Actions" tab → "Build apps" → "Run workflow".
+#
+# Optional Windows code signing: add the repository secrets WINDOWS_CERT_PFX_BASE64
+# (the .pfx certificate, base64-encoded) and WINDOWS_CERT_PASSWORD. Without them the
+# programs are built unsigned as before.
 name: Build apps
 
 on:
@@ -8,9 +12,12 @@ on:
     inputs:
       version:
         description: "Version number for the release"
-        default: "1.1.2"
+        default: "1.2.0"
   push:
     tags: ["v*"]
+
+env:
+  VERSION: ${{ github.event.inputs.version || '1.2.0' }}
 
 jobs:
   build:
@@ -20,13 +27,21 @@ jobs:
         include:
           - os: windows-latest
             name: Windows
+            tag: windows
           - os: macos-latest
-            name: macOS
+            name: macOS-AppleSilicon
+            tag: macos-arm
+          - os: macos-15-intel
+            name: macOS-Intel
+            tag: macos-intel
           - os: ubuntu-22.04
             name: Linux
+            tag: linux
     runs-on: ${{ matrix.os }}
     env:
       ANAGLYPH_SELFTEST_AI: "1"
+      ANAGLYPH_SELFTEST_TAG: ${{ matrix.tag }}
+      WIN_CERT_SET: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,7 +49,7 @@ jobs:
           python-version: "3.12"
       - name: System packages (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxcb-cursor0 libfontconfig1
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxcb-cursor0 libfontconfig1 file
       - name: Install packages
         run: |
           python -m pip install --upgrade pip
@@ -64,24 +79,81 @@ jobs:
         if: always()
         with:
           name: selftest-${{ matrix.name }}
-          path: selftest/
+          path: |
+            selftest/*.txt
+            selftest/*.png
 
-      # ---- Packaging ----
-      - name: Package (Windows)
+      # ---- Windows: optional signing, installer, portable ZIP ----
+      - name: Sign program (Windows, optional)
+        if: runner.os == 'Windows' && env.WIN_CERT_SET == 'true'
+        shell: pwsh
+        env:
+          CERT_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          CERT_PASS: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\cert.pfx", [Convert]::FromBase64String($env:CERT_B64))
+          $st = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          & $st.FullName sign /f "$env:RUNNER_TEMP\cert.pfx" /p "$env:CERT_PASS" /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "dist\Anaglyph Studio\Anaglyph Studio.exe"
+      - name: Installer (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path "dist/Anaglyph Studio" -DestinationPath "AnaglyphStudio-Windows.zip"
-      - name: Package (macOS)
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" installer\windows.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Compress-Archive -Path "dist/Anaglyph Studio" -DestinationPath "AnaglyphStudio-$env:VERSION-Windows-portable.zip"
+          Move-Item "dist-installer\*.exe" .
+      - name: Sign installer (Windows, optional)
+        if: runner.os == 'Windows' && env.WIN_CERT_SET == 'true'
+        shell: pwsh
+        env:
+          CERT_PASS: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $st = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          Get-ChildItem "AnaglyphStudio-*-Setup.exe" | ForEach-Object { & $st.FullName sign /f "$env:RUNNER_TEMP\cert.pfx" /p "$env:CERT_PASS" /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $_.FullName }
+          Remove-Item "$env:RUNNER_TEMP\cert.pfx"
+
+      # ---- macOS: disk image ----
+      - name: Disk image (macOS)
         if: runner.os == 'macOS'
-        run: ditto -c -k --keepParent "dist/Anaglyph Studio.app" "AnaglyphStudio-macOS.zip"
-      - name: Package (Linux)
+        run: |
+          mkdir dmg
+          cp -R "dist/Anaglyph Studio.app" dmg/
+          ln -s /Applications dmg/Applications
+          for i in 1 2 3 4 5; do
+            hdiutil create -volname "Anaglyph Studio" -srcfolder dmg -ov -format UDZO \
+              "AnaglyphStudio-$VERSION-${{ matrix.name }}.dmg" && break
+            sleep 5
+          done
+          test -f "AnaglyphStudio-$VERSION-${{ matrix.name }}.dmg"
+
+      # ---- Linux: AppImage and tar.gz ----
+      - name: AppImage (Linux)
         if: runner.os == 'Linux'
-        run: tar -czf AnaglyphStudio-Linux.tar.gz -C dist "Anaglyph Studio"
+        run: |
+          mkdir -p AppDir/usr/lib
+          cp -r "dist/Anaglyph Studio" AppDir/usr/lib/anaglyph-studio
+          cp installer/linux/AppRun installer/linux/anaglyph-studio.desktop AppDir/
+          chmod +x AppDir/AppRun
+          cp anaglyph_studio/assets/icon_256.png AppDir/anaglyph-studio.png
+          cp anaglyph_studio/assets/icon_256.png AppDir/.DirIcon
+          curl -sSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool AppDir "AnaglyphStudio-$VERSION-Linux-x86_64.AppImage"
+          tar -czf "AnaglyphStudio-$VERSION-Linux-x86_64.tar.gz" -C dist "Anaglyph Studio"
+          # quick check that the AppImage starts the program
+          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen ANAGLYPH_SELFTEST_AI=0 ANAGLYPH_SELFTEST_TAG=appimage \
+            "./AnaglyphStudio-$VERSION-Linux-x86_64.AppImage" --selftest "$PWD/selftest-appimage"
+          grep "RESULT: OK" selftest-appimage/selftest_appimage.txt
+
       - uses: actions/upload-artifact@v4
         with:
           name: AnaglyphStudio-${{ matrix.name }}
           path: |
+            AnaglyphStudio-*.exe
             AnaglyphStudio-*.zip
+            AnaglyphStudio-*.dmg
+            AnaglyphStudio-*.AppImage
             AnaglyphStudio-*.tar.gz
 
   release:
@@ -97,7 +169,7 @@ jobs:
         id: v
         run: |
           if [ "${{ github.ref_type }}" = "tag" ]; then echo "tag=${{ github.ref_name }}" >> $GITHUB_OUTPUT;
-          else echo "tag=v${{ github.event.inputs.version || '1.1.2' }}" >> $GITHUB_OUTPUT; fi
+          else echo "tag=v$VERSION" >> $GITHUB_OUTPUT; fi
       - name: Store test results and screenshots (branch selftest)
         run: |
           mkdir pub
@@ -118,18 +190,23 @@ jobs:
           target_commitish: ${{ github.sha }}
           make_latest: true
           files: |
-            art/AnaglyphStudio-*/AnaglyphStudio-*.zip
-            art/AnaglyphStudio-*/AnaglyphStudio-*.tar.gz
+            art/AnaglyphStudio-*/AnaglyphStudio-*
           body: |
-            **Anaglyph Studio** – 3D images and videos for red-cyan glasses. A program by IT-DUMMKÖPFEN.
-            Freeware, free for private use.
+            **Anaglyph Studio** – 3D images and videos for red-cyan glasses, VR headsets and 3D TVs.
+            A program by IT-DUMMKÖPFEN. Freeware, free for private use.
 
-            | System | File | How to start |
+            | System | File | How to install |
             |---|---|---|
-            | Windows 10/11 | `AnaglyphStudio-Windows.zip` | Unzip, start `Anaglyph Studio.exe` |
-            | macOS (Apple Silicon) | `AnaglyphStudio-macOS.zip` | Unzip, move the app to “Applications”, first start via right-click → Open |
-            | Linux (x86-64) | `AnaglyphStudio-Linux.tar.gz` | Unpack, start `Anaglyph Studio` in the folder |
+            | Windows 10/11 | `…-Windows-Setup.exe` | Run the setup (no administrator rights needed) |
+            | Windows 10/11 (without installing) | `…-Windows-portable.zip` | Unzip, start `Anaglyph Studio.exe` |
+            | macOS with Apple chip (M1–M4) | `…-macOS-AppleSilicon.dmg` | Open, drag the app into “Applications” |
+            | macOS with Intel processor | `…-macOS-Intel.dmg` | Open, drag the app into “Applications” |
+            | Linux (x86-64) | `…-Linux-x86_64.AppImage` | Make it executable (`chmod +x`) and start it |
+            | Linux (x86-64) | `…-Linux-x86_64.tar.gz` | Unpack, start `Anaglyph Studio` in the folder |
 
-            The programs are not digitally signed. Windows: if you see “Windows protected your PC”,
-            click *More info → Run anyway*. macOS: right-click the app → *Open*.
-            Every version was tested automatically before publishing (conversion, 3D Deep, user interface).
+            **First start on macOS:** the app is not signed by Apple. Try to open it once, then go to
+            *System Settings → Privacy & Security* and click *Open Anyway* (on macOS 14 and older: right-click the app → *Open*).
+            **Windows:** if the programs are not signed and you see “Windows protected your PC”, click *More info → Run anyway*.
+
+            Every version was tested automatically on all systems before publishing
+            (3D Deep, 3D formats, hardware acceleration, batch, presets, user interface).

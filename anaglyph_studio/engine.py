@@ -22,7 +22,15 @@ STEREO_SOURCES = (SOURCE_SBS, SOURCE_SBS_CROSS, SOURCE_OU)
 
 DEPTH_CLASSIC = "classic"          # constant offset (Photoshop/GIMP method)
 DEPTH_PERSPECTIVE = "perspective"  # fast depth approximation without AI
-DEPTH_AI = "ai"                    # AI depth estimation (MiDaS)
+DEPTH_AI = "ai"                    # 3D Deep: AI depth estimation (Depth Anything V2)
+DEPTH_AI_FAST = "ai_fast"          # 3D Deep Fast: AI depth estimation (MiDaS v2.1 small)
+AI_METHODS = (DEPTH_AI, DEPTH_AI_FAST)
+
+LAYOUT_ANAGLYPH = "anaglyph"       # one picture for red-cyan glasses
+LAYOUT_SBS = "sbs"                 # full side-by-side, left | right (VR headsets, double width)
+LAYOUT_HSBS = "hsbs"               # half side-by-side (3D TVs, same size)
+LAYOUT_HOU = "hou"                 # half over/under, left on top (3D TVs, same size)
+LAYOUTS = (LAYOUT_ANAGLYPH, LAYOUT_SBS, LAYOUT_HSBS, LAYOUT_HOU)
 
 GLASSES_RED_CYAN = "red_cyan"
 GLASSES_RED_BLUE = "red_blue"
@@ -62,6 +70,9 @@ class Settings:
     keep_audio: bool = True
     chroma444: bool = False
     image_format: str = "png"
+    output_layout: str = LAYOUT_ANAGLYPH
+    hw_encode: bool = True       # hardware video encoder, if available
+    use_gpu: bool = True         # graphics card for 3D Deep, if available
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -125,6 +136,12 @@ def target_size(w: int, h: int, resolution: str, is_video: bool) -> tuple[int, i
     return max(1, int(round(lw))), max(1, int(round(lh)))
 
 
+def packed_size(view_size: tuple[int, int], layout: str) -> tuple[int, int]:
+    """Size of the finished frame for the output layout (full SBS doubles the width)."""
+    w, h = view_size
+    return (w * 2, h) if layout == LAYOUT_SBS else (w, h)
+
+
 def resize_to(img: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     w, h = size
     ih, iw = img.shape[:2]
@@ -168,7 +185,7 @@ def normalize_depth(d: np.ndarray, lo_pct: float = 2.0, hi_pct: float = 98.0) ->
     return np.clip((d - lo) / (hi - lo), 0.0, 1.0).astype(np.float32)
 
 
-_WORK_WIDTH = 512
+_WORK_WIDTH = 640
 
 
 def _work_image(img: np.ndarray) -> tuple[np.ndarray, float]:
@@ -179,16 +196,34 @@ def _work_image(img: np.ndarray) -> tuple[np.ndarray, float]:
     return img, scale
 
 
-def refine_depth(depth_small: np.ndarray, work_bgr: np.ndarray) -> np.ndarray:
-    """Align depth with object edges and smooth it (at working resolution)."""
+def refine_depth(depth_small: np.ndarray, work_bgr: np.ndarray, sharp: bool = False) -> np.ndarray:
+    """Align depth with object edges and smooth it (at working resolution).
+
+    sharp=True is used for models that already deliver crisp edges (Depth Anything V2):
+    only a very light smoothing is applied there so the edges stay sharp."""
     gray = cv2.cvtColor(work_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
     h, w = gray.shape
     if depth_small.shape != gray.shape:
         depth_small = cv2.resize(depth_small, (w, h), interpolation=cv2.INTER_CUBIC)
+    if sharp:
+        d = guided_filter(gray, depth_small.astype(np.float32), max(1, w // 320), 1e-3)
+        return np.clip(cv2.GaussianBlur(d, (0, 0), 0.6), 0.0, 1.0)
     r = max(2, w // 64)
     d = guided_filter(gray, depth_small.astype(np.float32), r, 1e-2)
     d = cv2.GaussianBlur(d, (0, 0), max(1.0, w / 300.0))
     return np.clip(d, 0.0, 1.0)
+
+
+def dilate_edges(depth: np.ndarray, amount: float = 0.005) -> np.ndarray:
+    """Grow the foreground slightly beyond its outline (amount = fraction of the width).
+
+    When the views are created, the pixels at depth edges get stretched. Growing the
+    foreground a little keeps the edge pixels of an object together with the object and
+    moves the stretching into the (usually blurry) background, where it is hardly visible."""
+    r = max(1, int(round(depth.shape[1] * amount)))
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    d = cv2.dilate(depth, k)
+    return cv2.GaussianBlur(d, (0, 0), r * 0.5)
 
 
 def perspective_depth(img: np.ndarray) -> np.ndarray:
@@ -333,6 +368,25 @@ def crop_zoom(img: np.ndarray, margin_x: int) -> np.ndarray:
     return cv2.resize(crop, (w, h), interpolation=cv2.INTER_CUBIC)
 
 
+def pack_views(left: np.ndarray, right: np.ndarray, s: Settings) -> np.ndarray:
+    """Combine the two views into the chosen output layout."""
+    layout = s.output_layout
+    if layout == LAYOUT_SBS:
+        return np.hstack([left, right])
+    h, w = left.shape[:2]
+    if layout == LAYOUT_HSBS:
+        hw = w // 2
+        sq = lambda v: cv2.resize(v, (hw, h), interpolation=cv2.INTER_AREA)  # noqa: E731
+        out = np.hstack([sq(left), sq(right)])
+        return out if out.shape[1] == w else cv2.copyMakeBorder(out, 0, 0, 0, w - out.shape[1], cv2.BORDER_REPLICATE)
+    if layout == LAYOUT_HOU:
+        hh = h // 2
+        sq = lambda v: cv2.resize(v, (w, hh), interpolation=cv2.INTER_AREA)  # noqa: E731
+        out = np.vstack([sq(left), sq(right)])
+        return out if out.shape[0] == h else cv2.copyMakeBorder(out, 0, h - out.shape[0], 0, 0, cv2.BORDER_REPLICATE)
+    return compose_anaglyph(left, right, s.glasses, s.color_mode)
+
+
 def depth_to_color(depth: np.ndarray) -> np.ndarray:
     d8 = np.clip(depth * 255.0, 0, 255).astype(np.uint8)
     return cv2.applyColorMap(d8, cv2.COLORMAP_INFERNO)
@@ -374,10 +428,11 @@ class FrameProcessor:
         """Depth map at working resolution (None for stereo/classic)."""
         if self.is_stereo or self.s.depth_method == DEPTH_CLASSIC:
             return None
-        if self.s.depth_method == DEPTH_AI and self.ai is not None:
+        if self.s.depth_method in AI_METHODS and self.ai is not None:
             work, _ = _work_image(img)
             raw = self.ai.estimate(work)
-            d = refine_depth(normalize_depth(raw), work)
+            d = refine_depth(normalize_depth(raw), work, sharp=getattr(self.ai, "sharp", False))
+            d = dilate_edges(d)
         else:
             d = perspective_depth(img)
         if self.smoother is not None:
@@ -410,10 +465,10 @@ class FrameProcessor:
                 left, right = views_from_depth(img, depth, self.strength_px(w), self.s.plane)
         if self.s.swap_eyes:
             left, right = right, left
-        out = compose_anaglyph(left, right, self.s.glasses, self.s.color_mode)
         if self.s.crop_edges:
-            out = crop_zoom(out, int(math.ceil(self.max_disparity(w) / 2.0)) + 1)
-        return out
+            margin = int(math.ceil(self.max_disparity(w) / 2.0)) + 1
+            left, right = crop_zoom(left, margin), crop_zoom(right, margin)
+        return pack_views(left, right, self.s)
 
     def process(self, frame: np.ndarray) -> np.ndarray:
         prepared = self.prepare(frame)

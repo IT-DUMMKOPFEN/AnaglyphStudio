@@ -36,9 +36,24 @@ and overlay them.</p>
  <i>one</i> plane behind or in front of the screen – nice, but without real depth layering.</li>
  <li><b>Perspective (fast)</b>: the program estimates a depth map using simple rules (the bottom is usually near,
  the top far, the subject in the center a bit closer) and shifts every pixel individually.</li>
- <li><b>3D Deep (MiDaS)</b>: a neural network estimates how far away every pixel is. This gives by far the most
- convincing depth from 2D material. Runs completely offline on your computer.</li>
+ <li><b>3D Deep</b>: a neural network (Depth Anything V2) estimates how far away every pixel is – even hair,
+ leaves and thin structures. This gives by far the most convincing depth from 2D material.</li>
+ <li><b>3D Deep Fast</b>: an older, smaller network (MiDaS). Less detailed, but several times faster on computers
+ without a suitable graphics card – a good choice for long videos.</li>
 </ul>
+<p>Both 3D Deep variants run completely offline on your computer. At depth edges the program slightly grows the
+foreground before the views are created. This keeps the edge of an object together with the object and moves the
+unavoidable stretching into the (usually blurry) background, where it is hardly visible.</p>
+
+<h3>3D formats</h3>
+<p>The two calculated views can be saved in different ways:</p>
+<table>
+<tr><th>Format</th><th>For</th><th>Size</th></tr>
+<tr><td>Anaglyph</td><td>Red-cyan (red-blue, red-green) glasses on any screen</td><td>as chosen</td></tr>
+<tr><td>Side-by-side</td><td>VR headsets (Meta Quest, Apple Vision Pro, …), 3D video players</td><td>double width</td></tr>
+<tr><td>Half side-by-side</td><td>3D TVs and projectors (3D mode “Side by Side”)</td><td>as chosen</td></tr>
+<tr><td>Half over/under</td><td>3D TVs and projectors (3D mode “Top and Bottom”)</td><td>as chosen</td></tr>
+</table>
 
 <h3>The screen plane (convergence)</h3>
 <p>Anything that is in the same place in both views appears exactly <b>on</b> the screen. Objects with crossed
@@ -67,8 +82,9 @@ HELP_PROGRAM = f"""
  Supported are videos (MP4, MOV, MKV, AVI) and images (JPG, PNG, BMP, TIFF, WEBP).</li>
  <li><b>Set the source</b> – regular 2D material or existing 3D (side-by-side / over-under).</li>
  <li><b>Adjust the depth</b> and check the <b>preview</b> with your glasses on. For videos you see four frames from
- different points in the film. Clicking a frame enlarges it, clicking again shows all four.</li>
- <li><b>Choose the output</b> – resolution, format, codec and quality.</li>
+ different points in the film. Clicking a frame enlarges it, clicking again shows all four. With the slider below the
+ preview you can look at <b>any position</b> of the video; <i>4 frames</i> brings back the overview.</li>
+ <li><b>Choose the output</b> – 3D format, resolution, format, codec and quality.</li>
  <li>Click <b>Export</b> (Ctrl+E) and choose where to save. Progress is shown at the bottom and the conversion
  can be canceled at any time.</li>
 </ol>
@@ -80,14 +96,19 @@ HELP_PROGRAM = f"""
  <b>Side-by-side</b>: left image on the left, right image on the right (full and half SBS are detected automatically).<br>
  <b>Side-by-side crossed</b>: like above, but swapped right|left (cross-view material).<br>
  <b>Over/under</b>: left image on top, right image at the bottom.</td></tr>
-<tr><td>3D method</td><td>Classic offset, Perspective or 3D Deep (see “3D basics”). 2D sources only.</td></tr>
+<tr><td>Convert only a part</td><td>For videos: set start and end time (hours:minutes:seconds). The buttons
+ <i>Start/End = preview position</i> take the time from the preview slider. Ideal for a quick test before converting
+ a long film. The preview then shows four frames from this part.</td></tr>
+<tr><td>3D method</td><td>3D Deep, 3D Deep Fast, Perspective or Classic offset (see “3D basics”). 2D sources only.</td></tr>
 <tr><td>Depth (offset)</td><td>Maximum offset as a percentage of the image width. This makes the preview look exactly
  like the finished video, whatever the resolution. Recommended: 1.5 – 3&nbsp;%. Too much causes double images and
  headaches.</td></tr>
 <tr><td>Screen plane</td><td>Which depth lies exactly on the screen. Negative values bring the picture forward
  (it pops out), positive values push it back. For stereo sources the slider shifts both views against each other
  (0 = unchanged).</td></tr>
-<tr><td>Glasses</td><td>Red/Cyan, Red/Blue or Red/Green – matching your glasses.</td></tr>
+<tr><td>3D format</td><td>Anaglyph for glasses, side-by-side for VR headsets, half side-by-side or half
+ over/under for 3D TVs (see “3D basics”).</td></tr>
+<tr><td>Glasses</td><td>Red/Cyan, Red/Blue or Red/Green – matching your glasses (anaglyph only).</td></tr>
 <tr><td>Color mode</td><td><b>Half-color</b> (default): good colors, little flicker on red areas.<br>
  <b>Dubois</b>: optimized color mixing with the least ghosting, slightly darker.<br>
  <b>Color</b>: full colors, but red areas may flicker.<br>
@@ -105,26 +126,43 @@ HELP_PROGRAM = f"""
 <tr><td>Keep audio</td><td>Copies the audio track of the original into the 3D video.</td></tr>
 <tr><td>Full color resolution 4:4:4</td><td>Cleaner red/cyan separation at edges, but larger files and not every
  player (e.g. TVs, phones) can play it.</td></tr>
+<tr><td>Graphics card for 3D Deep</td><td>Uses the graphics card for the depth calculation (DirectML on Windows,
+ Core ML on Mac) – often 5 to 20 times faster. The result is checked once against the processor; if anything is
+ wrong, the processor is used automatically. Not available = no suitable graphics card was found.</td></tr>
+<tr><td>Hardware video encoder</td><td>Uses the video encoder of the graphics card (NVIDIA NVENC, Intel Quick Sync,
+ AMD AMF, Apple VideoToolbox) for H.264/H.265 – much faster, files are a bit larger at the same quality. If it
+ does not work, the software encoder is used automatically.</td></tr>
 </table>
 
+<h3>Batch conversion</h3>
+<p><b>Batch …</b> (bottom right, Ctrl+B) converts several images and videos one after the other with the current
+settings. Add files or whole folders (or drag them into the list), choose whether the results are saved next to each
+file or into one folder, and click <b>Start</b>. Files whose result already exists can be skipped.</p>
+
+<h3>Presets</h3>
+<p><b>Presets ▾</b> (bottom left) saves the current settings under a name, e.g. “Holiday videos” or “VR strong”.
+Choosing a preset from the menu loads it again; presets can also be deleted there.</p>
+
 <h3>Reset and appearance</h3>
-<p><b>Reset</b> (bottom left) sets all settings back to their defaults – depth, screen plane, glasses, color mode,
-resolution, format, codec and quality. The button <b>☀ Light / ☾ Dark</b> at the top right switches between the
+<p><b>Reset</b> (bottom left) sets all settings back to their defaults – 3D method, depth, screen plane, 3D format,
+glasses, color mode, resolution, format, codec and quality. Your presets are kept. The button <b>☀ Light / ☾ Dark</b> at the top right switches between the
 light and the dark theme. The program remembers your choice.</p>
 
 <h3>Preview views</h3>
-<p><b>3D</b> shows the finished anaglyph, <b>Depth map</b> shows the calculated depth
+<p><b>3D</b> shows the finished result in the chosen 3D format, <b>Depth map</b> shows the calculated depth
 (bright = near, dark = far) and <b>Original</b> shows the source material.</p>
 
 <h3>Setting up 3D Deep</h3>
-<p>The first time you choose <i>3D Deep</i>, the MiDaS model (approx. 65&nbsp;MB) is downloaded once and stored in
-your user folder. Without internet access you can load an existing <code>model-small.onnx</code> file via
-<i>Choose model file …</i>. After that everything works offline.</p>
+<p>The first time you choose <i>3D Deep</i> or <i>3D Deep Fast</i>, the model is downloaded once and stored in your
+user folder: Depth Anything V2 Small (approx. 99&nbsp;MB, file <code>depth_anything_v2_vits.onnx</code>) or
+MiDaS v2.1 small (approx. 66&nbsp;MB, file <code>model-small.onnx</code>). Without internet access you can load such
+a file via <i>Choose model file …</i>. After that everything works offline.</p>
 
 <h3>Keyboard shortcuts</h3>
 <table>
 <tr><td>Ctrl+O</td><td>Open file</td></tr>
 <tr><td>Ctrl+E</td><td>Export</td></tr>
+<tr><td>Ctrl+B</td><td>Batch conversion</td></tr>
 <tr><td>F5</td><td>Refresh preview</td></tr>
 <tr><td>F1</td><td>This help</td></tr>
 </table>
@@ -139,6 +177,7 @@ HELP_TIPS = """
  <li>Set the screen plane so the picture tends to lie behind the screen – that is more comfortable in the long run.</li>
  <li>Calm shots with a clear foreground and background work best. Fast pans are tiring.</li>
  <li>For 2D material, <b>3D Deep</b> gives by far the best result.</li>
+ <li>Test long videos first with <i>Convert only a part</i> (e.g. 20 seconds).</li>
  <li>Don't make the room too bright and don't set the screen too dark.</li>
 </ul>
 <h3>Problems</h3>
@@ -153,7 +192,12 @@ HELP_TIPS = """
 <tr><td>Video has no sound</td><td>Check “Keep audio”. Some exotic audio formats are converted to AAC – if that fails,
  the video is saved without sound and a notice is shown.</td></tr>
 <tr><td>3D Deep model does not load</td><td>Check your internet connection/firewall or load the file manually.</td></tr>
-<tr><td>Conversion takes a long time</td><td>4K and H.265 are demanding. For tests use 720p/1080p and H.264.</td></tr>
+<tr><td>Conversion takes a long time</td><td>Enable the graphics card and the hardware encoder (Output → Acceleration).
+ Without a graphics card, 3D Deep is slow on long videos – use 3D Deep Fast or Perspective there.
+ 4K and H.265 are demanding; for tests use 720p/1080p and only a part of the video.</td></tr>
+<tr><td>VR headset shows two pictures side by side</td><td>Switch the video player to “3D side-by-side” (SBS) mode.</td></tr>
+<tr><td>3D TV picture looks squeezed</td><td>Use “Half side-by-side” or “Half over/under” and switch the TV to the
+ matching 3D mode.</td></tr>
 </table>
 """
 
@@ -212,13 +256,17 @@ track is copied unchanged whenever possible. ProRes gets uncompressed <b>PCM</b>
 <tr><td>2K (1440p / QHD)</td><td>2560 × 1440</td><td>Cinema 2K (2048 × 1080) is a different format</td></tr>
 <tr><td>4K (UHD)</td><td>3840 × 2160</td><td>Very large files, long processing time</td></tr>
 </table>
+<p>With the 3D format <b>side-by-side</b> the width doubles (e.g. 1080p → 3840 × 1080, 4K → 7680 × 2160).
+Very wide videos (over 4096 pixels) should be saved as H.265 – many devices do not play H.264 in this size, and
+hardware encoders for H.264 only work up to 4096 pixels.</p>
 <p>Other aspect ratios and portrait videos are scaled accordingly – the short side is what counts.
 The <b>frame rate</b> (e.g. 23.976 / 25 / 29.97 / 50 / 60&nbsp;fps) is always taken exactly from the original.</p>
 """
 
 INFO_HTML = f"""
-<p><b>{APP_NAME}</b> converts images and videos into 3D anaglyphs for red-cyan, red-blue and red-green glasses –
-from regular 2D material or from existing side-by-side or over/under 3D.</p>
+<p><b>{APP_NAME}</b> converts images and videos into 3D – as anaglyphs for red-cyan, red-blue and red-green
+glasses, as side-by-side for VR headsets or as half side-by-side / over-under for 3D TVs. It works with regular
+2D material or with existing side-by-side or over/under 3D.</p>
 
 <h3>License</h3>
 <p><b>Freeware – free for private use.</b> You may use the program privately, copy it and pass it on unchanged
@@ -237,7 +285,8 @@ Input formats are MP4, MOV, MKV and AVI. The frame rate always matches the sourc
 <tr><td>NumPy</td><td>BSD</td></tr>
 <tr><td>FFmpeg (via imageio-ffmpeg)</td><td>LGPL/GPL – includes x264 and x265 (GPL)</td></tr>
 <tr><td>ONNX Runtime</td><td>MIT</td></tr>
-<tr><td>MiDaS depth model (Intel ISL)</td><td>MIT</td></tr>
+<tr><td>Depth Anything V2 Small (3D Deep), ONNX export by fabio-sim</td><td>Apache 2.0</td></tr>
+<tr><td>MiDaS v2.1 small (3D Deep Fast, Intel ISL)</td><td>MIT</td></tr>
 </table>
 <p class="muted">These components are subject to their own licenses. Source code is available from the
 respective projects.</p>

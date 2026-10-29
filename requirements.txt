@@ -2,4 +2,6 @@ PySide6>=6.5
 opencv-python-headless>=4.8
 numpy>=1.24
 imageio-ffmpeg>=0.4.9
-onnxruntime>=1.16
+onnxruntime>=1.16; sys_platform != "win32"
+# Windows: ONNX Runtime with DirectML, so 3D Deep can use any DirectX 12 graphics card
+onnxruntime-directml>=1.17; sys_platform == "win32"

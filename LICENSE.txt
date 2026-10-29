@@ -27,4 +27,6 @@ This program uses the following software, which is subject to its own licenses:
                                                       https://ffmpeg.org
   - ONNX Runtime ................... MIT              https://onnxruntime.ai
   - MiDaS depth model (Intel ISL) .. MIT              https://github.com/isl-org/MiDaS
+  - Depth Anything V2 Small ........ Apache 2.0       https://github.com/DepthAnything/Depth-Anything-V2
+    (ONNX export by fabio-sim) ..... Apache 2.0       https://github.com/fabio-sim/Depth-Anything-ONNX
 The source code of these components is available from the respective projects.

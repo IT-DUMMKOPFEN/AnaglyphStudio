@@ -1,0 +1,4 @@
+#!/bin/sh
+# Start file of the AppImage
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/lib/anaglyph-studio/Anaglyph Studio" "$@"

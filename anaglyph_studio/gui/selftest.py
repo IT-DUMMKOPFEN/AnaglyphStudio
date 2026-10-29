@@ -1,12 +1,13 @@
 """Automatic functional test of the finished program build.
 
 Usage:  "Anaglyph Studio" --selftest <folder>
-Creates test media, converts them, opens the main window and saves
+Creates test media, converts them in all variants, opens the main window and saves
 screenshots plus a report (selftest_<os>.txt) in the given folder.
 Exit code 0 = everything OK.
 """
 from __future__ import annotations
 
+import json
 import os
 import platform
 import subprocess
@@ -16,7 +17,8 @@ import time
 import traceback
 from pathlib import Path
 
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtCore import QTime
+from PySide6.QtWidgets import QInputDialog, QMessageBox
 
 from .. import APP_VERSION, depth_ai, media
 from ..engine import Settings
@@ -37,15 +39,22 @@ def run_selftest(app, icon, outdir: str) -> int:
     out = Path(outdir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     report: list[str] = [f"Anaglyph Studio {APP_VERSION} – self-test",
-                         f"System: {platform.platform()} / Python {sys.version.split()[0]}"]
-    tag = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+                         f"System: {platform.platform()} / {platform.machine()} / Python {sys.version.split()[0]}"]
+    tag = os.environ.get("ANAGLYPH_SELFTEST_TAG") or \
+        {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
     popups: list[str] = []
 
     def write():
         (out / f"selftest_{tag}.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
 
+    def check(ok: bool, text: str):
+        report.append(f"{text}: {'OK' if ok else 'ERROR'}")
+        write()
+        if not ok:
+            raise RuntimeError(text)
+
     # emergency brake in case anything hangs
-    watchdog = threading.Timer(600, lambda: (report.append("ABORTED: timeout"), write(), os._exit(3)))
+    watchdog = threading.Timer(1500, lambda: (report.append("ABORTED: timeout"), write(), os._exit(3)))
     watchdog.daemon = True
     watchdog.start()
 
@@ -63,116 +72,198 @@ def run_selftest(app, icon, outdir: str) -> int:
         subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-y",
                         "-f", "lavfi", "-i", "mandelbrot=size=640x360:rate=30000/1001",
                         "-f", "lavfi", "-i", "sine=frequency=440",
-                        "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+                        "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
                         str(src_video)], check=True, creationflags=nw)
         src_image = out / "test_image.png"
-        frame = media.grab_frame(str(src_video), 2.5)
-        media.save_image(str(src_image), frame)
+        media.save_image(str(src_image), media.grab_frame(str(src_video), 1.5))
         report.append("Test media created: OK")
 
-        # --- 3D Deep model (optional)
-        ai = None
-        if os.environ.get("ANAGLYPH_SELFTEST_AI") == "1":
-            if not depth_ai.model_available():
-                depth_ai.download_model()
-            ai = depth_ai.MidasDepth()
-            report.append("3D Deep model (MiDaS) loaded: OK")
+        # --- acceleration
+        gpu = depth_ai.gpu_backend()
+        encs = media.detect_hw_encoders()
+        report.append(f"Graphics card backend: {gpu or 'none'}")
+        report.append("Hardware encoders: " + (", ".join(f"{k}={v[0]}" for k, v in encs.items()) or "none"))
 
-        # --- convert video
+        # --- 3D Deep models
+        models = {}
+        if os.environ.get("ANAGLYPH_SELFTEST_AI") == "1":
+            for key in ("ai", "ai_fast"):
+                t0 = time.time()
+                if not depth_ai.model_available(key):
+                    depth_ai.download_model(key)
+                m = depth_ai.DepthModel(key, use_gpu=True)
+                models[key] = m
+                img = media.load_image(str(src_image))
+                t1 = time.time()
+                for _ in range(3):
+                    m.estimate(img)
+                report.append(f"Model {m.name}: loaded in {t1 - t0:.1f} s on {m.device}, "
+                              f"{(time.time() - t1) / 3 * 1000:.0f} ms per frame: OK")
+        write()
+
+        # --- convert videos
         info = media.probe(str(src_video))
         report.append(f"Input: {info.width}x{info.height}, {info.fps} fps, audio={info.has_audio}")
-        for codec, cont in (("h264", "mp4"), ("h265", "mkv"), ("prores", "mov")):
-            dst = out / f"test_3d_{codec}.{cont}"
-            s = Settings(resolution="original", container=cont, codec=codec,
-                         depth_method="ai" if ai else "perspective")
-            warn = media.convert_video(info, str(dst), s, ai=ai)
+        cases = [  # codec, container, method, layout, expected size, trim
+            ("h264", "mp4", "ai", "anaglyph", (1280, 720), None),
+            ("h265", "mkv", "ai_fast", "sbs", (2560, 720), None),
+            ("prores", "mov", "perspective", "hsbs", (1280, 720), None),
+            ("h264", "mkv", "perspective", "hou", (1280, 720), (0.5, 1.5)),
+        ]
+        for codec, cont, method, layout, size, trim in cases:
+            ai = models.get(method)
+            if method in ("ai", "ai_fast") and ai is None:
+                method = "perspective"
+            dst = out / f"test_3d_{codec}_{layout}.{cont}"
+            s = Settings(resolution="original", container=cont, codec=codec, depth_method=method,
+                         output_layout=layout)
+            t0 = time.time()
+            warn = media.convert_video(info, str(dst), s, ai=ai,
+                                       start=trim[0] if trim else None, end=trim[1] if trim else None)
             res = media.probe(str(dst))
-            ok = (res.width, res.height) == (1280, 720) and res.fps == info.fps and res.has_audio
-            report.append(f"Video {codec}/{cont}: {res.width}x{res.height}, {res.fps} fps, "
-                          f"audio={res.has_audio} -> {'OK' if ok else 'ERROR'} {warn}")
+            want_dur = (trim[1] - trim[0]) if trim else info.duration
+            enc = media.hw_encoder_for(s, size)
+            ok = ((res.width, res.height) == size and res.fps == info.fps and res.has_audio
+                  and abs(res.duration - want_dur) < 0.15)
+            report.append(f"Video {codec}/{cont} {method} {layout}{' trimmed' if trim else ''}: "
+                          f"{res.width}x{res.height}, {res.fps} fps, {res.duration:.2f} s, audio={res.has_audio}, "
+                          f"encoder={enc[0] if enc else 'software'}, {time.time() - t0:.1f} s"
+                          f"{' – ' + warn if warn else ''} -> {'OK' if ok else 'ERROR'}")
+            write()
             if not ok:
-                raise RuntimeError(f"Video output {codec} is faulty")
+                raise RuntimeError(f"Video output {codec}/{layout} is faulty")
             dst.unlink(missing_ok=True)
         img_out = out / "test_3d_image.jpg"
-        media.convert_image(media.probe(str(src_image)), str(img_out), Settings(), ai=ai)
-        report.append(f"Image converted: {'OK' if img_out.is_file() else 'ERROR'}")
+        media.convert_image(media.probe(str(src_image)), str(img_out), Settings(depth_method="ai"),
+                            ai=models.get("ai"))
+        check(img_out.is_file(), "Image converted")
+
+        # --- batch conversion (worker without window)
+        from .workers import BatchWorker
+        bdir = out / "batch"
+        results = []
+        bw = BatchWorker([str(src_video), str(src_image)], str(bdir), Settings(resolution="720p"), None, False)
+        bw.file_done.connect(lambda r, st, msg: results.append(st))
+        bw.run()
+        check(results == ["ok", "ok"] and len(list(bdir.glob("*_3D.*"))) == 2, "Batch conversion of 2 files")
 
         # --- user interface
+        from . import style
+        from .batch_dialog import BatchDialog
         from .dialogs import HelpDialog, InfoDialog
         from .main_window import MainWindow
         win = MainWindow(icon)
-        win.resize(1280, 800)
+        win.resize(1280, 820)
         win.show()
-        if ai is not None:
-            win.ai = ai
+        win.ai_models.update(models)
+        _wait(app, lambda: win.hw_checked, 60)
 
         def ready():
             return (not win.loading and not win.preview_running and not win.preview_timer.isActive()
-                    and bool(win.preview.items))
+                    and not win.scrub_timer.isActive() and bool(win.preview.items))
+
+        def shot(name, widget=None):
+            _wait(app, lambda: False, 0.4)
+            (widget or win).grab().save(str(out / f"screenshot_{tag}_{name}.png"))
 
         win.open_file(str(src_image))
-        if not _wait(app, ready, 120):
-            raise RuntimeError("Image preview did not finish")
-        win.grab().save(str(out / f"screenshot_{tag}_image.png"))
-        report.append("Window with image preview: OK")
+        check(_wait(app, ready, 180), "Window with image preview")
+        shot("image")
 
         win.open_file(str(src_video))
-        if not _wait(app, lambda: ready() and len(win.preview.items) == 4, 120):
-            raise RuntimeError("Video preview did not finish")
-        if ai is not None:
+        check(_wait(app, lambda: ready() and len(win.preview.items) == 4, 180), "Window with video preview (4 frames)")
+        if models:
             win.cb_method.setCurrentIndex(win.cb_method.findData("ai"))
             _wait(app, lambda: False, 0.5)
-            _wait(app, ready, 120)
-        win.grab().save(str(out / f"screenshot_{tag}_video.png"))
-        report.append("Window with video preview (4 frames): OK")
+            _wait(app, ready, 300)
+        shot("video")
 
         for b in win.view_group.buttons():
             if b.property("mode") == "depth":
                 b.click()
         _wait(app, lambda: False, 0.3)
-        _wait(app, ready, 120)
-        win.grab().save(str(out / f"screenshot_{tag}_depthmap.png"))
+        _wait(app, ready, 300)
+        shot("depthmap")
+        for b in win.view_group.buttons():
+            if b.property("mode") == "anaglyph":
+                b.click()
+        _wait(app, lambda: False, 0.3)
+        _wait(app, ready, 300)
+
+        # free preview position
+        win.sl_pos.setValue(12)
+        check(_wait(app, lambda: ready() and win.preview_mode == "single" and len(win.preview.items) == 1, 120),
+              "Free preview position (single frame)")
+        shot("position")
+        win._show_overview()
+        _wait(app, ready, 300)
+
+        # part of the video
+        win.chk_trim.setChecked(True)
+        win.te_start.setTime(QTime(0, 0, 0))
+        win.te_end.setTime(QTime(0, 0, 1))
+        _wait(app, lambda: False, 0.8)
+        _wait(app, ready, 300)
+        a, b = win._trim_range()
+        check(a == 0.0 and b == 1.0 and "Part:" in win.lbl_output.text(), "Part of the video in the window")
+        win.chk_trim.setChecked(False)
+
+        # 3D formats
+        win.cb_layout.setCurrentIndex(win.cb_layout.findData("sbs"))
+        _wait(app, lambda: False, 0.3)
+        _wait(app, ready, 300)
+        check(win.preview.items[0][0].width() > 2 * win.preview.items[0][0].height(), "Side-by-side preview")
+        shot("sbs")
 
         for name, dlg in (("help", HelpDialog(win)), ("info", InfoDialog(icon, win))):
             dlg.show()
-            _wait(app, lambda: False, 0.3)
-            dlg.grab().save(str(out / f"screenshot_{tag}_{name}.png"))
+            shot(name, dlg)
             dlg.close()
         report.append("Help and Info windows: OK")
 
-        # --- Reset button
-        win.sl_strength.setValue(60)
+        dlg = BatchDialog(win, win.store)
+        dlg._add_paths([str(src_video), str(src_image)])
+        dlg.show()
+        shot("batch", dlg)
+        dlg.close()
+        report.append("Batch window: OK")
+
+        # presets
+        QInputDialog.getText = staticmethod(lambda *a, **k: ("Selftest preset", True))
+        win.sl_strength.setValue(44)
+        win.save_preset()
+        win.reset_settings()
+        win.load_preset("Selftest preset")
+        _wait(app, lambda: False, 0.3)
+        ok = win.sl_strength.value() == 44 and win.cb_layout.currentData() == "sbs"
+        win.delete_preset("Selftest preset")
+        check(ok and "Selftest preset" not in json.loads(win.store.value("presets", "{}")), "Presets save/load/delete")
+
+        # reset
         win.sl_plane.setValue(-50)
         win.chk_swap.setChecked(True)
         win.cb_res.setCurrentIndex(win.cb_res.findData("4k"))
         win.reset_settings()
         _wait(app, lambda: False, 0.3)
-        d = Settings()
-        cur = win.current_settings()
-        ok = (cur.strength, cur.plane, cur.swap_eyes, cur.resolution, cur.container, cur.codec) == \
-             (d.strength, d.plane, d.swap_eyes, d.resolution, d.container, d.codec)
-        report.append(f"Reset to defaults: {'OK' if ok else 'ERROR'}")
-        if not ok:
-            raise RuntimeError("Reset did not restore the defaults")
+        d, cur = Settings(), win.current_settings()
+        check((cur.strength, cur.plane, cur.swap_eyes, cur.resolution, cur.container, cur.codec,
+               cur.output_layout) == (d.strength, d.plane, d.swap_eyes, d.resolution, d.container, d.codec,
+                                      d.output_layout), "Reset to defaults")
 
-        # --- Light theme
-        from . import style
-        for b in win.view_group.buttons():
-            if b.property("mode") == "anaglyph":
-                b.click()
+        # light theme
+        if models:
+            win.cb_method.setCurrentIndex(win.cb_method.findData("ai"))
         _wait(app, lambda: False, 0.3)
-        _wait(app, ready, 120)
+        _wait(app, ready, 300)
         if style.current != "light":
             win.toggle_theme()
-        _wait(app, lambda: False, 0.5)
-        win.grab().save(str(out / f"screenshot_{tag}_light.png"))
+        shot("light")
         dlg = HelpDialog(win)
         dlg.show()
-        _wait(app, lambda: False, 0.3)
-        dlg.grab().save(str(out / f"screenshot_{tag}_help_light.png"))
+        shot("help_light", dlg)
         dlg.close()
         win.toggle_theme()
-        report.append(f"Theme switch light/dark: {'OK' if style.current == 'dark' else 'ERROR'}")
+        check(style.current == "dark", "Theme switch light/dark")
         win.close()
 
         if popups:

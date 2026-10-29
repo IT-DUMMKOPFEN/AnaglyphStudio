@@ -18,7 +18,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .engine import FrameProcessor, Settings, stereo_view_size, target_size
+from .engine import FrameProcessor, Settings, packed_size, stereo_view_size, target_size
 
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".avi"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
@@ -202,14 +202,19 @@ def grab_frame(path: str, t: float) -> np.ndarray | None:
     return cv2.imdecode(np.frombuffer(res.stdout, np.uint8), cv2.IMREAD_COLOR)
 
 
-def preview_frames(info: MediaInfo, count: int = 4) -> list[tuple[float, np.ndarray]]:
-    """Evenly spread frames for the preview (time in seconds, image)."""
+def preview_frames(info: MediaInfo, count: int = 4, start: float | None = None,
+                   end: float | None = None) -> list[tuple[float, np.ndarray]]:
+    """Evenly spread frames for the preview (time in seconds, image),
+    optionally only from the part between start and end."""
     out = []
     if info.duration <= 0:
         f = grab_frame(info.path, 0)
         return [(0.0, f)] if f is not None else []
+    a, dur = clip_range(info, start, end)
+    if dur <= 0:
+        dur = info.duration - a
     for i in range(count):
-        t = info.duration * (0.1 + 0.8 * i / max(1, count - 1))
+        t = a + dur * (0.1 + 0.8 * i / max(1, count - 1))
         f = grab_frame(info.path, t)
         if f is None and t > 1:
             f = grab_frame(info.path, max(0.0, t - 1.0))
@@ -228,13 +233,86 @@ def format_time(sec: float) -> str:
 # ---------------------------------------------------------------------------
 # FFmpeg arguments for the output
 # ---------------------------------------------------------------------------
-def video_encode_args(s: Settings) -> list[str]:
+# Hardware encoders that are tried, per system (name, label)
+_HW_CANDIDATES = {
+    "win32": {"h264": [("h264_nvenc", "NVIDIA NVENC"), ("h264_qsv", "Intel Quick Sync"), ("h264_amf", "AMD AMF")],
+              "h265": [("hevc_nvenc", "NVIDIA NVENC"), ("hevc_qsv", "Intel Quick Sync"), ("hevc_amf", "AMD AMF")]},
+    "darwin": {"h264": [("h264_videotoolbox", "Apple VideoToolbox")],
+               "h265": [("hevc_videotoolbox", "Apple VideoToolbox")]},
+    "linux": {"h264": [("h264_nvenc", "NVIDIA NVENC"), ("h264_qsv", "Intel Quick Sync")],
+              "h265": [("hevc_nvenc", "NVIDIA NVENC"), ("hevc_qsv", "Intel Quick Sync")]},
+}
+_HW_MAX_WIDTH = {"h264": 4096, "h265": 8192}
+_hw_cache: dict | None = None
+_hw_lock = threading.Lock()
+
+
+def detect_hw_encoders() -> dict:
+    """Finds working hardware video encoders: {"h264": (name, label), "h265": (...)}.
+    Each candidate is tested with a short trial encode; the result is cached."""
+    global _hw_cache
+    with _hw_lock:
+        if _hw_cache is not None:
+            return _hw_cache
+        found: dict = {}
+        try:
+            ff = ffmpeg_exe()
+            listed = _run([ff, "-hide_banner", "-encoders"], timeout=30).stdout.decode("utf-8", "replace")
+            plat = "win32" if sys.platform.startswith("win") else ("darwin" if sys.platform == "darwin" else "linux")
+            for codec, cands in _HW_CANDIDATES[plat].items():
+                for name, label in cands:
+                    if f" {name} " not in listed:
+                        continue
+                    res = _run([ff, "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                                "-i", "color=c=gray:size=640x360:rate=25", "-frames:v", "8",
+                                "-c:v", name, "-b:v", "2M", "-pix_fmt", "nv12" if "qsv" in name else "yuv420p",
+                                "-f", "null", "-"], timeout=30)
+                    if res.returncode == 0:
+                        found[codec] = (name, label)
+                        break
+        except Exception:  # noqa: BLE001
+            found = {}
+        _hw_cache = found
+        return found
+
+
+def hw_encoder_for(s: Settings, frame_size: tuple[int, int]):
+    """Hardware encoder (name, label) to use for these settings, or None."""
+    if not s.hw_encode or s.chroma444 or s.codec not in ("h264", "h265"):
+        return None
+    enc = detect_hw_encoders().get(s.codec)
+    if enc is None or max(frame_size) > _HW_MAX_WIDTH[s.codec]:
+        return None
+    return enc
+
+
+_QUALITY_BPP = {"max": 0.22, "high": 0.14, "standard": 0.09, "small": 0.06}
+
+
+def video_encode_args(s: Settings, frame_size: tuple[int, int] = (1920, 1080),
+                      fps: float = 30.0, hw: str | None = None) -> list[str]:
     crf = QUALITY_CRF.get(s.quality, 18)
     container = s.container if s.container in CONTAINERS else "mp4"
     codec = s.codec if s.codec in CONTAINERS[container]["codecs"] else "h264"
-    if codec == "h264":
+    if hw:
+        # hardware encoders: average bit rate derived from size, frame rate and quality
+        bpp = _QUALITY_BPP.get(s.quality, 0.14) * (0.65 if codec == "h265" else 1.0)
+        rate = max(1_000_000, int(bpp * frame_size[0] * frame_size[1] * max(fps, 1.0)))
+        args = ["-c:v", hw, "-b:v", str(rate), "-maxrate", str(int(rate * 1.5)), "-bufsize", str(rate * 2)]
+        if "nvenc" in hw:
+            args += ["-preset", "p5", "-rc", "vbr"]
+        elif "amf" in hw:
+            args += ["-quality", "quality", "-rc", "vbr_peak"]
+        elif "qsv" in hw:
+            args += ["-preset", "medium"]
+        args += ["-pix_fmt", "nv12" if "qsv" in hw else "yuv420p"]
+        if codec == "h265" and container in ("mp4", "mov"):
+            args += ["-tag:v", "hvc1"]
+    elif codec == "h264":
         args = ["-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
                 "-pix_fmt", "yuv444p" if s.chroma444 else "yuv420p"]
+        if max(frame_size) > 4096:
+            args += ["-level", "6.1"]
     elif codec == "h265":
         args = ["-c:v", "libx265", "-preset", "medium", "-crf", str(crf + 4),
                 "-x265-params", "log-level=error",
@@ -266,13 +344,38 @@ def audio_encode_args(s: Settings, copy: bool) -> list[str]:
 # Conversion
 # ---------------------------------------------------------------------------
 def output_size_for(info: MediaInfo, s: Settings) -> tuple[int, int]:
+    """Size of ONE view (left or right eye)."""
     vw, vh = stereo_view_size(info.width, info.height, s.source_type)
     return target_size(vw, vh, s.resolution, info.kind == "video")
 
 
+def frame_size_for(info: MediaInfo, s: Settings) -> tuple[int, int]:
+    """Size of the finished output frame (full side-by-side has double width)."""
+    return packed_size(output_size_for(info, s), s.output_layout)
+
+
+def clip_range(info: MediaInfo, start: float | None, end: float | None) -> tuple[float, float]:
+    """Valid (start, duration) of the part to convert; duration 0 = until the end."""
+    st = max(0.0, float(start or 0.0))
+    if info.duration > 0:
+        st = min(st, max(0.0, info.duration - 0.05))
+    if end is None or end <= 0:
+        return st, 0.0
+    if info.duration > 0:
+        end = min(end, info.duration)
+    return st, max(0.05, end - st)
+
+
+def convert_file(info: MediaInfo, dst: str, s: Settings, ai=None, progress=None, is_cancelled=None,
+                 start: float | None = None, end: float | None = None) -> str:
+    if info.kind == "image":
+        return convert_image(info, dst, s, ai)
+    return convert_video(info, dst, s, ai, progress, is_cancelled, start, end)
+
+
 def convert_image(info: MediaInfo, dst: str, s: Settings, ai=None) -> str:
     img = load_image(info.path)
-    proc = FrameProcessor(s, output_size_for(info, s), ai=ai)
+    proc = FrameProcessor(s, output_size_for(info, s), ai=ai)  # size of one view
     save_image(dst, proc.process(img))
     return ""
 
@@ -293,18 +396,39 @@ class _StderrDrain(threading.Thread):
         return "\n".join(self.lines[-12:])
 
 
-def convert_video(info: MediaInfo, dst: str, s: Settings, ai=None, progress=None, is_cancelled=None) -> str:
-    """Converts a video. progress(frames_done, frames_total, processing_fps)."""
+def convert_video(info: MediaInfo, dst: str, s: Settings, ai=None, progress=None, is_cancelled=None,
+                  start: float | None = None, end: float | None = None) -> str:
+    """Converts a video (or the part from start to end, in seconds).
+    progress(frames_done, frames_total, processing_fps). Returns a warning text or ""."""
+    fsize = frame_size_for(info, s)
+    hw = hw_encoder_for(s, fsize)
+    if hw is not None:
+        try:
+            return _convert_video(info, dst, s, ai, progress, is_cancelled, start, end, hw[0])
+        except ConversionError as exc:
+            if "encod" not in str(exc).lower():
+                raise
+        warn = _convert_video(info, dst, s, ai, progress, is_cancelled, start, end, None)
+        return ((warn + "\n") if warn else "") + \
+            f"The hardware encoder ({hw[1]}) did not work – the software encoder was used instead."
+    return _convert_video(info, dst, s, ai, progress, is_cancelled, start, end, None)
+
+
+def _convert_video(info, dst, s, ai, progress, is_cancelled, start, end, hw) -> str:
     ff = ffmpeg_exe()
-    out_w, out_h = output_size_for(info, s)
+    view_w, view_h = output_size_for(info, s)
+    out_w, out_h = packed_size((view_w, view_h), s.output_layout)
     in_w, in_h = info.width, info.height
     fps = info.fps or Fraction(25)
     fps_str = f"{fps.numerator}/{fps.denominator}"
     dst_path = Path(dst)
     tmp_video = dst_path.with_name(dst_path.stem + ".video_tmp" + dst_path.suffix)
+    clip_start, clip_dur = clip_range(info, start, end)
+    seek = (["-ss", f"{clip_start:.3f}"] if clip_start > 0 else []) + \
+        (["-t", f"{clip_dur:.3f}"] if clip_dur > 0 else [])
 
     dec = subprocess.Popen(
-        [ff, "-hide_banner", "-loglevel", "error", "-i", info.path, "-map", "0:v:0",
+        [ff, "-hide_banner", "-loglevel", "error", *seek, "-i", info.path, "-map", "0:v:0",
          "-vf", _VF_NORMALIZE, "-fps_mode", "passthrough",
          "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
@@ -312,7 +436,7 @@ def convert_video(info: MediaInfo, dst: str, s: Settings, ai=None, progress=None
     enc = subprocess.Popen(
         [ff, "-hide_banner", "-loglevel", "error", "-y",
          "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{out_w}x{out_h}", "-r", fps_str, "-i", "-",
-         *video_encode_args(s), "-r", fps_str, "-an", str(tmp_video)],
+         *video_encode_args(s, (out_w, out_h), float(fps), hw), "-r", fps_str, "-an", str(tmp_video)],
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         creationflags=_NO_WINDOW)
     dec_err, enc_err = _StderrDrain(dec.stderr), _StderrDrain(enc.stderr)
@@ -342,8 +466,9 @@ def convert_video(info: MediaInfo, dst: str, s: Settings, ai=None, progress=None
     t_reader = threading.Thread(target=reader, daemon=True)
     t_reader.start()
 
-    proc = FrameProcessor(s, (out_w, out_h), ai=ai, temporal=True)
-    total = max(1, info.frames)
+    proc = FrameProcessor(s, (view_w, view_h), ai=ai, temporal=True)
+    total = max(1, int(round(clip_dur * float(fps))) if clip_dur > 0 else
+                int(round((info.duration - clip_start) * float(fps))))
     done, t0, error = 0, time.time(), None
     workers = max(1, min(4, (os.cpu_count() or 2)))
     pool = ThreadPoolExecutor(max_workers=workers)
@@ -421,19 +546,21 @@ def convert_video(info: MediaInfo, dst: str, s: Settings, ai=None, progress=None
 
     warning = ""
     if s.keep_audio and info.has_audio:
-        warning = _mux_audio(tmp_video, info.path, dst_path, s)
+        warning = _mux_audio(tmp_video, info.path, dst_path, s, seek)
     else:
         os.replace(tmp_video, dst_path)
     tmp_video.unlink(missing_ok=True)
     return warning
 
 
-def _mux_audio(tmp_video: Path, src: str, dst: Path, s: Settings) -> str:
+def _mux_audio(tmp_video: Path, src: str, dst: Path, s: Settings, seek: list[str] | None = None) -> str:
     ff = ffmpeg_exe()
-    attempts = [False] if s.container != "mkv" else [True, False]
+    # MKV keeps the original audio unchanged when possible – but not for a cut-out part,
+    # because copied audio can't be cut exactly
+    attempts = [True, False] if (s.container == "mkv" and not seek) else [False]
     last = ""
     for copy in attempts:
-        args = [ff, "-hide_banner", "-loglevel", "error", "-y", "-i", str(tmp_video), "-i", src,
+        args = [ff, "-hide_banner", "-loglevel", "error", "-y", "-i", str(tmp_video), *(seek or []), "-i", src,
                 "-map", "0:v:0", "-map", "1:a?", "-c:v", "copy", *audio_encode_args(s, copy),
                 "-shortest"]
         if s.container in ("mp4", "mov"):

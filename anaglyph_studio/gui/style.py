@@ -117,6 +117,27 @@ QComboBox QAbstractItemView {{
     selection-color: {c['TEXT']}; padding: 4px; outline: none;
 }}
 
+QPushButton::menu-indicator {{ image: none; width: 0; }}
+QMenu {{ background: {c['SURFACE']}; border: 1px solid {c['BORDER']}; padding: 4px; }}
+QMenu::item {{ padding: 6px 22px 6px 14px; border-radius: 5px; color: {c['TEXT']}; }}
+QMenu::item:selected {{ background: {c['SELECTION']}; }}
+QMenu::separator {{ height: 1px; background: {c['BORDER']}; margin: 4px 8px; }}
+
+QAbstractSpinBox, QLineEdit {{
+    background: {c['SURFACE_2']}; border: 1px solid {c['BORDER']}; border-radius: 7px;
+    padding: 4px 8px; min-height: 20px; font-size: 12px; selection-background-color: {c['SELECTION']};
+    selection-color: {c['TEXT']};
+}}
+QAbstractSpinBox:disabled, QLineEdit:disabled {{ color: {c['DISABLED_TEXT']}; background: {c['DISABLED_BG']}; }}
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{ width: 0; border: none; }}
+
+QListWidget {{
+    background: {c['SURFACE']}; border: 1px solid {c['BORDER']}; border-radius: 8px; padding: 4px;
+    font-size: 12px; outline: none;
+}}
+QListWidget::item {{ padding: 5px 6px; border-radius: 5px; }}
+QListWidget::item:selected {{ background: {c['SELECTION']}; color: {c['TEXT']}; }}
+
 QSlider::groove:horizontal {{ height: 4px; background: {c['BORDER']}; border-radius: 2px; }}
 QSlider::sub-page:horizontal {{ background: {c['ACCENT']}; border-radius: 2px; }}
 QSlider::sub-page:horizontal:disabled {{ background: {c['SLIDER_OFF']}; }}

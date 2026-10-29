@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Anaglyph Studio
+Comment=3D images and videos for red-cyan glasses, VR headsets and 3D TVs
+Exec=anaglyph-studio %f
+Icon=anaglyph-studio
+Categories=AudioVideo;Video;Graphics;
+Terminal=false
