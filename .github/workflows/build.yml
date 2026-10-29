@@ -182,6 +182,11 @@ jobs:
           git add -A
           git commit -q -m "Self-test ${{ steps.v.outputs.tag }}"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" selftest
+      - name: Replace an existing release with the same version (rebuild)
+        if: github.ref_type != 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release delete "${{ steps.v.outputs.tag }}" --repo "${{ github.repository }}" --cleanup-tag --yes || true
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:

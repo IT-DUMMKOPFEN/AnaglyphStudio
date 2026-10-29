@@ -97,7 +97,7 @@ HELP_PROGRAM = f"""
  <b>Side-by-side crossed</b>: like above, but swapped right|left (cross-view material).<br>
  <b>Over/under</b>: left image on top, right image at the bottom.</td></tr>
 <tr><td>Convert only a part</td><td>For videos: set start and end time (hours:minutes:seconds). The buttons
- <i>Start/End = preview position</i> take the time from the preview slider. Ideal for a quick test before converting
+ <i>Set start</i> / <i>Set end</i> take the time from the preview slider. Ideal for a quick test before converting
  a long film. The preview then shows four frames from this part.</td></tr>
 <tr><td>3D method</td><td>3D Deep, 3D Deep Fast, Perspective or Classic offset (see “3D basics”). 2D sources only.</td></tr>
 <tr><td>Depth (offset)</td><td>Maximum offset as a percentage of the image width. This makes the preview look exactly

@@ -5,16 +5,19 @@ Two models are available:
   * "ai_fast" – 3D Deep Fast: MiDaS v2.1 small (MIT)               – faster on the processor
 
 A model is downloaded once on first use and stored in the user folder. Alternatively an
-existing .onnx file can be selected. If a graphics card is available it is used
-(DirectML on Windows, Core ML on macOS, CUDA if installed); the result is checked against
-the processor once, and the program falls back to the processor if anything is wrong.
+existing .onnx file can be selected. If a graphics card is available it is tried
+(DirectML on Windows, Core ML on Apple-chip Macs, CUDA if installed): the result is checked
+against the processor and both are timed once – the graphics card is only used if its result
+is correct AND it is faster. Otherwise the processor is used.
 """
 from __future__ import annotations
 
 import os
+import platform
 import shutil
 import sys
 import threading
+import time
 import urllib.request
 from pathlib import Path
 
@@ -163,22 +166,31 @@ class DepthModel:
         ref = self.estimate(test)  # test run so broken files are detected immediately
         if not use_gpu:
             return
+        t_cpu = self._timed(test)
         avail = ort.get_available_providers()
         for prov, label in _GPU_PROVIDERS:
             if prov not in avail:
                 continue
+            if prov == "CoreMLExecutionProvider" and platform.machine() != "arm64":
+                continue  # Intel Macs: no Neural Engine – Core ML is slower than the processor there
             try:
                 gpu = self._session(ort, path, [prov, "CPUExecutionProvider"])
                 self.session = gpu
                 out = self.estimate(test)
                 ok = out.shape == ref.shape and np.isfinite(out).all() and \
                     np.corrcoef(out.ravel(), ref.ravel())[0, 1] > 0.98
+                ok = ok and self._timed(test) < t_cpu * 0.9  # only if it is really faster
             except Exception:  # noqa: BLE001
                 ok = False
             if ok:
                 self.device = label
                 return
-            self.session = cpu  # graphics card did not give correct results -> processor
+            self.session = cpu  # graphics card wrong or slower -> processor
+
+    def _timed(self, img) -> float:
+        t0 = time.perf_counter()
+        self.estimate(img)
+        return time.perf_counter() - t0
 
     @staticmethod
     def _session(ort, path, providers):

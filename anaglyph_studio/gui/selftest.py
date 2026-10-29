@@ -168,6 +168,13 @@ def run_selftest(app, icon, outdir: str) -> int:
 
         win.open_file(str(src_image))
         check(_wait(app, ready, 180), "Window with image preview")
+        win.open_file(str(src_video))
+        _wait(app, lambda: ready() and len(win.preview.items) == 4, 180)
+        need = win.sidebar_inner.minimumSizeHint().width()
+        have = win.sidebar_inner.parentWidget().width()
+        check(need <= have, f"Sidebar fits without cutting off ({need} <= {have} px)")
+        win.open_file(str(src_image))
+        _wait(app, lambda: ready() and len(win.preview.items) == 1, 180)
         shot("image")
 
         win.open_file(str(src_video))
