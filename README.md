@@ -26,13 +26,16 @@ Ready-to-run programs are available on the [Releases page](../../releases/latest
 - Four methods for regular 2D material:
   - **3D Deep** – AI depth estimation with Depth Anything V2: crisp edges, hair, leaves, thin structures
   - **3D Deep Fast** – smaller AI model (MiDaS), several times faster without a graphics card
-  - **Perspective** – fast depth approximation without AI, no download
+  - **3D Smart** – no AI, no download: combines ground plane, sky, focus, subject, detail and haze cues,
+    with automatic scene recognition (landscape, subject/close-up, indoor) – fast enough for videos
   - **Classic offset** – the well-known Photoshop/GIMP method (shifting a color channel)
 - Edge-aware view synthesis: object edges stay with the object, stretching moves into the background.
 - Existing 3D material: **side-by-side**, **side-by-side crossed** and **over/under**.
 - **3D formats:** anaglyph (red-cyan, red-blue, red-green), **side-by-side for VR headsets**,
   **half side-by-side** and **half over/under for 3D TVs**.
 - **Depth (offset)** and **screen plane** freely adjustable, swap eyes, automatic edge cropping.
+- **3D effect** for all depth methods: depth emphasis (foreground ↔ background), layering (natural ↔ pop-up
+  layers), edge softness; for 3D Smart also scene type and subject pop-out.
 - **Preview** as 3D, depth map or original – four frames of a video or **any position** via slider.
 - **Convert only a part** of a video (start and end time).
 - **Batch conversion** of many files and folders with the same settings.

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
 
 from .. import APP_NAME, PUBLISHER, PUBLISHER_ASCII, depth_ai, media
 from ..engine import (AI_METHODS, COLOR_DUBOIS, COLOR_FULL, COLOR_GRAY, COLOR_HALF, COLOR_OPTIMIZED,
-                      DEPTH_AI, DEPTH_AI_FAST, DEPTH_CLASSIC, DEPTH_PERSPECTIVE, GLASSES_RED_BLUE,
+                      DEPTH_AI, DEPTH_AI_FAST, DEPTH_CLASSIC, DEPTH_SMART, GLASSES_RED_BLUE,
                       GLASSES_RED_CYAN, GLASSES_RED_GREEN, LAYOUT_ANAGLYPH, LAYOUT_HOU, LAYOUT_HSBS,
                       LAYOUT_SBS, SOURCE_2D, SOURCE_OU, SOURCE_SBS, SOURCE_SBS_CROSS, STEREO_SOURCES,
                       Settings)
@@ -33,10 +33,17 @@ SOURCE_ITEMS = [
     ("3D over/under (top = left)", SOURCE_OU),
 ]
 METHOD_ITEMS = [
-    ("3D Deep – best quality", DEPTH_AI),
-    ("3D Deep Fast – quicker", DEPTH_AI_FAST),
-    ("Perspective – no download", DEPTH_PERSPECTIVE),
+    ("3D Smart – no download", DEPTH_SMART),
+    ("3D Deep – best quality (AI)", DEPTH_AI),
+    ("3D Deep Fast – quicker (AI)", DEPTH_AI_FAST),
     ("Classic offset – like Photoshop", DEPTH_CLASSIC),
+]
+SCENE_ITEMS = [
+    ("Auto – recognize the scene", "auto"),
+    ("Landscape & outdoors", "landscape"),
+    ("Subject & close-up", "subject"),
+    ("Indoor & rooms", "indoor"),
+    ("Mixed", "general"),
 ]
 LAYOUT_ITEMS = [
     ("Anaglyph – red-cyan glasses", LAYOUT_ANAGLYPH),
@@ -333,6 +340,34 @@ class MainWindow(QMainWindow):
         c.body.addWidget(self.chk_crop)
         lay.addWidget(c)
 
+        # --- 3D effect
+        c = Card("3D effect")
+        self.effect_card = c
+        self.cb_scene = _combo(SCENE_ITEMS)
+        self.cb_scene.setToolTip("3D Smart weights its depth cues by the type of scene.\n"
+                                 "Auto recognizes the scene by itself.")
+        self.lbl_scene = c.add_field("Scene (3D Smart)", self.cb_scene)
+        self.sl_subject = ValueSlider(0, 100, 50, self._fmt_subject)
+        self.sl_subject.setToolTip("How much the main subject stands out in front of the background.")
+        self.lbl_subject = c.add_field("Subject pop-out (3D Smart)", self.sl_subject)
+        self.sl_emphasis = ValueSlider(-100, 100, 0, self._fmt_emphasis)
+        self.sl_emphasis.setToolTip("Where the depth differences are: in the background (−) or between\n"
+                                    "the near objects in the foreground (+).")
+        c.add_field("Depth emphasis", self.sl_emphasis)
+        self.sl_layering = ValueSlider(0, 100, 0, self._fmt_layering)
+        self.sl_layering.setToolTip("Separates near and far parts into clearly distinct layers\n"
+                                    "(pop-up book look). 0 = natural.")
+        c.add_field("Layering", self.sl_layering)
+        self.sl_softness = ValueSlider(0, 100, 20, self._fmt_softness)
+        self.sl_softness.setToolTip("Crisp, cut-out edges (low) or soft transitions with fewer artifacts (high).")
+        c.add_field("Edge softness", self.sl_softness)
+        self.lbl_effect_hint = QLabel("Tip: check the effect with the “Depth map” view (bright = near).")
+        self.lbl_effect_hint.setObjectName("Hint")
+        self.lbl_effect_hint.setWordWrap(True)
+        c.body.addWidget(self.lbl_effect_hint)
+        self.effect_widgets = [self.sl_emphasis, self.sl_layering, self.sl_softness]
+        lay.addWidget(c)
+
         # --- Output
         c = Card("Output")
         self.cb_layout = _combo(LAYOUT_ITEMS)
@@ -391,7 +426,8 @@ class MainWindow(QMainWindow):
         self.sidebar_inner = inner
         scroll.setWidget(inner)
 
-        for w in (self.cb_source, self.cb_method, self.cb_layout, self.cb_glasses, self.cb_color, self.cb_res,
+        for w in (self.cb_source, self.cb_method, self.cb_scene, self.cb_layout, self.cb_glasses, self.cb_color,
+                  self.cb_res,
                   self.cb_format, self.cb_codec, self.cb_quality):
             w.currentIndexChanged.connect(self._on_changed)
         for w in (self.chk_swap, self.chk_crop, self.chk_audio, self.chk_444, self.chk_hw):
@@ -399,6 +435,8 @@ class MainWindow(QMainWindow):
         self.chk_gpu.toggled.connect(self._on_gpu_toggled)
         self.sl_strength.valueChanged.connect(self._on_changed)
         self.sl_plane.valueChanged.connect(self._on_changed)
+        for sl in (self.sl_subject, self.sl_emphasis, self.sl_layering, self.sl_softness):
+            sl.valueChanged.connect(self._on_changed)
         return scroll
 
     def _build_preview(self) -> QWidget:
@@ -538,6 +576,24 @@ class MainWindow(QMainWindow):
         return f"{_num(v / 10)} % · {px} px"
 
     @staticmethod
+    def _fmt_subject(v: int) -> str:
+        return f"{v} · " + ("subtle" if v < 35 else "normal" if v <= 65 else "strong")
+
+    @staticmethod
+    def _fmt_emphasis(v: int) -> str:
+        if v == 0:
+            return "0 · even"
+        return f"{v:+d} · {'foreground' if v > 0 else 'background'}"
+
+    @staticmethod
+    def _fmt_layering(v: int) -> str:
+        return f"{v} · " + ("natural" if v < 15 else "light layers" if v < 55 else "strong layers")
+
+    @staticmethod
+    def _fmt_softness(v: int) -> str:
+        return f"{v} · " + ("crisp" if v < 30 else "medium" if v < 65 else "soft")
+
+    @staticmethod
     def _fmt_plane(v: int) -> str:
         if v == 0:
             return "0 · center"
@@ -565,6 +621,11 @@ class MainWindow(QMainWindow):
             output_layout=self.cb_layout.currentData(),
             hw_encode=self.chk_hw.isChecked(),
             use_gpu=self.chk_gpu.isChecked(),
+            emphasis=self.sl_emphasis.value(),
+            layering=self.sl_layering.value(),
+            softness=self.sl_softness.value(),
+            scene=self.cb_scene.currentData() or "auto",
+            subject=self.sl_subject.value(),
         )
 
     def _container(self) -> str:
@@ -611,6 +672,16 @@ class MainWindow(QMainWindow):
                 self.lbl_plane_hint.setText("Which depth lies exactly on the screen. "
                                             "+ = picture lies behind it (comfortable), − = pops out.")
             self._update_ai_notice(stereo, method)
+            # 3D effect: only for methods with a depth map, scene/subject only for 3D Smart
+            has_map = not stereo and method != DEPTH_CLASSIC
+            for wdg in self.effect_widgets:
+                wdg.setEnabled(has_map)
+            smart = has_map and method == DEPTH_SMART
+            for wdg in (self.lbl_scene, self.cb_scene, self.lbl_subject, self.sl_subject):
+                wdg.setVisible(smart)
+            self.lbl_effect_hint.setText(
+                "Tip: check the effect with the “Depth map” view (bright = near)." if has_map else
+                "The 3D effect needs a depth map – not available for the classic offset and 3D sources.")
 
             # Output
             is_img = self._is_image()
@@ -1066,10 +1137,10 @@ class MainWindow(QMainWindow):
             r = QMessageBox.question(
                 self, APP_NAME,
                 f"The {MODEL_LABELS[s.depth_method]} model is not loaded yet.\n\n"
-                "Use the “Perspective” method instead?")
+                "Use 3D Smart (no download) instead?")
             if r != QMessageBox.StandardButton.Yes:
                 return None
-            s.depth_method = DEPTH_PERSPECTIVE
+            s.depth_method = DEPTH_SMART
         return s, ai
 
     def export(self):
@@ -1286,6 +1357,11 @@ class MainWindow(QMainWindow):
             self.chk_audio.setChecked(s.keep_audio)
             self.chk_444.setChecked(s.chroma444)
             self.chk_hw.setChecked(s.hw_encode)
+            _select(self.cb_scene, s.scene)
+            self.sl_subject.setValue(s.subject)
+            self.sl_emphasis.setValue(s.emphasis)
+            self.sl_layering.setValue(s.layering)
+            self.sl_softness.setValue(s.softness)
         finally:
             self._updating = False
         self._update_dependent()

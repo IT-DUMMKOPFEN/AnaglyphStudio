@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import os
+
+import numpy as np
 import platform
 import subprocess
 import sys
@@ -107,13 +109,13 @@ def run_selftest(app, icon, outdir: str) -> int:
         cases = [  # codec, container, method, layout, expected size, trim
             ("h264", "mp4", "ai", "anaglyph", (1280, 720), None),
             ("h265", "mkv", "ai_fast", "sbs", (2560, 720), None),
-            ("prores", "mov", "perspective", "hsbs", (1280, 720), None),
-            ("h264", "mkv", "perspective", "hou", (1280, 720), (0.5, 1.5)),
+            ("prores", "mov", "smart", "hsbs", (1280, 720), None),
+            ("h264", "mkv", "smart", "hou", (1280, 720), (0.5, 1.5)),
         ]
         for codec, cont, method, layout, size, trim in cases:
             ai = models.get(method)
             if method in ("ai", "ai_fast") and ai is None:
-                method = "perspective"
+                method = "smart"
             dst = out / f"test_3d_{codec}_{layout}.{cont}"
             s = Settings(resolution="original", container=cont, codec=codec, depth_method=method,
                          output_layout=layout)
@@ -133,6 +135,22 @@ def run_selftest(app, icon, outdir: str) -> int:
             if not ok:
                 raise RuntimeError(f"Video output {codec}/{layout} is faulty")
             dst.unlink(missing_ok=True)
+        # --- 3D Smart and the 3D effect settings on a still image
+        from ..engine import FrameProcessor
+        still = media.load_image(str(src_image))
+        base = FrameProcessor(Settings(depth_method="smart"), (still.shape[1], still.shape[0]))
+        t0 = time.time()
+        raw = base.raw_depth(still)
+        t_smart = (time.time() - t0) * 1000
+        d0 = base.finish_depth(raw)
+        diffs = []
+        for kw in (dict(emphasis=80), dict(layering=80), dict(softness=90), dict(subject=100),
+                   dict(scene="landscape")):
+            p = FrameProcessor(Settings(depth_method="smart", **kw), (still.shape[1], still.shape[0]))
+            diffs.append(float(np.abs(p.finish_depth(p.raw_depth(still)) - d0).mean()))
+        check(raw is not None and all(x > 0.002 for x in diffs),
+              f"3D Smart depth ({t_smart:.0f} ms) and effect settings change the depth "
+              f"({', '.join(f'{x:.3f}' for x in diffs)})")
         img_out = out / "test_3d_image.jpg"
         media.convert_image(media.probe(str(src_image)), str(img_out), Settings(depth_method="ai"),
                             ai=models.get("ai"))
@@ -196,6 +214,30 @@ def run_selftest(app, icon, outdir: str) -> int:
                 b.click()
         _wait(app, lambda: False, 0.3)
         _wait(app, ready, 300)
+
+        # 3D Smart with the 3D effect card and the depth map
+        win.cb_method.setCurrentIndex(win.cb_method.findData("smart"))
+        win.sl_layering.setValue(40)
+        for b in win.view_group.buttons():
+            if b.property("mode") == "depth":
+                b.click()
+        _wait(app, lambda: False, 0.4)
+        _wait(app, ready, 300)
+        check(win.cb_scene.isVisible() and win.sl_subject.isVisible(), "3D Smart shows scene and subject settings")
+        win.sidebar_inner.parentWidget().parentWidget().verticalScrollBar().setValue(
+            win.effect_card.y() - 10)
+        shot("smart_depthmap")
+        win.sl_layering.setValue(0)
+        for b in win.view_group.buttons():
+            if b.property("mode") == "anaglyph":
+                b.click()
+        _wait(app, lambda: False, 0.3)
+        _wait(app, ready, 300)
+        win.sidebar_inner.parentWidget().parentWidget().verticalScrollBar().setValue(0)
+        if models:
+            win.cb_method.setCurrentIndex(win.cb_method.findData("ai"))
+            _wait(app, lambda: False, 0.4)
+            _wait(app, ready, 300)
 
         # free preview position
         win.sl_pos.setValue(12)

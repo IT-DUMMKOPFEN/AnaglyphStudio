@@ -10,8 +10,8 @@ import cv2
 from PySide6.QtCore import QThread, Signal
 
 from .. import depth_ai, media
-from ..engine import (AI_METHODS, LAYOUT_ANAGLYPH, FrameProcessor, Settings, depth_to_color, packed_size,
-                      resize_to)
+from ..engine import (AI_METHODS, DEPTH_CLASSIC, DEPTH_SMART, LAYOUT_ANAGLYPH, FrameProcessor, Settings,
+                      depth_to_color, packed_size, resize_to)
 
 PREVIEW_MAX_WIDTH = 1280
 
@@ -81,7 +81,7 @@ class PreviewWorker(QThread):
             s = self.settings
             note = ""
             if s.depth_method in AI_METHODS and self.ai is None and s.source_type == "2d":
-                note = "3D Deep model not loaded – preview uses “Perspective”."
+                note = "3D Deep model not loaded – the preview uses 3D Smart."
             view_w, view_h = media.output_size_for(self.info, s)
             layout = s.output_layout if self.view == "anaglyph" else LAYOUT_ANAGLYPH
             pw, _ = packed_size((view_w, view_h), layout)
@@ -89,7 +89,8 @@ class PreviewWorker(QThread):
             scale = min(1.0, max_w / float(pw))
             psize = (max(2, int(view_w * scale)), max(2, int(view_h * scale)))
             proc = FrameProcessor(s, psize, ai=self.ai)
-            method = s.depth_method if (s.depth_method not in AI_METHODS or self.ai) else "perspective"
+            method = proc.method
+            raw_key = (method, s.scene, s.subject) if method == DEPTH_SMART else (method,)
             results = []
             for idx, (t, frame) in enumerate(self.frames):
                 caption = media.format_time(t) if self.info.kind == "video" else ""
@@ -101,15 +102,16 @@ class PreviewWorker(QThread):
                     continue
                 prepared = proc.prepare(frame)
                 depth = None
-                if not proc.is_stereo:
-                    key = (self.cache_keys[idx], method, psize)
-                    if key in self.cache:
-                        depth = self.cache[key]
-                    else:
-                        depth = proc.compute_depth(prepared)
+                if not proc.is_stereo and s.depth_method != DEPTH_CLASSIC:
+                    # the raw depth is cached, the 3D effect is applied every time (fast)
+                    key = (self.cache_keys[idx], raw_key, psize)
+                    raw = self.cache.get(key)
+                    if raw is None:
+                        raw = proc.raw_depth(prepared)
                         if len(self.cache) > 64:
                             self.cache.clear()
-                        self.cache[key] = depth
+                        self.cache[key] = raw
+                    depth = proc.finish_depth(raw)
                 if self.view == "depth":
                     if depth is None:
                         results.append((None, caption))

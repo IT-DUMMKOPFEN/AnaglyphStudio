@@ -21,10 +21,12 @@ SOURCE_OU = "ou"            # over/under, top = left
 STEREO_SOURCES = (SOURCE_SBS, SOURCE_SBS_CROSS, SOURCE_OU)
 
 DEPTH_CLASSIC = "classic"          # constant offset (Photoshop/GIMP method)
-DEPTH_PERSPECTIVE = "perspective"  # fast depth approximation without AI
+DEPTH_SMART = "smart"              # 3D Smart: depth from classical cues, no AI, no download
+DEPTH_PERSPECTIVE = "perspective"  # older name, now handled as 3D Smart
 DEPTH_AI = "ai"                    # 3D Deep: AI depth estimation (Depth Anything V2)
 DEPTH_AI_FAST = "ai_fast"          # 3D Deep Fast: AI depth estimation (MiDaS v2.1 small)
 AI_METHODS = (DEPTH_AI, DEPTH_AI_FAST)
+MAP_METHODS = (DEPTH_SMART, DEPTH_AI, DEPTH_AI_FAST)   # methods with a depth map
 
 LAYOUT_ANAGLYPH = "anaglyph"       # one picture for red-cyan glasses
 LAYOUT_SBS = "sbs"                 # full side-by-side, left | right (VR headsets, double width)
@@ -56,7 +58,7 @@ MIN_VIDEO_SHORT_SIDE = 720
 @dataclass
 class Settings:
     source_type: str = SOURCE_2D
-    depth_method: str = DEPTH_PERSPECTIVE
+    depth_method: str = DEPTH_SMART
     strength: float = 2.5        # maximum offset in % of the image width
     plane: int = 20              # screen plane -100 … +100
     glasses: str = GLASSES_RED_CYAN
@@ -73,6 +75,13 @@ class Settings:
     output_layout: str = LAYOUT_ANAGLYPH
     hw_encode: bool = True       # hardware video encoder, if available
     use_gpu: bool = True         # graphics card for 3D Deep, if available
+    # 3D effect (all methods with a depth map)
+    emphasis: int = 0            # -100 = depth differences in the background … +100 = in the foreground
+    layering: int = 0            # 0 = natural … 100 = clearly separated layers
+    softness: int = 20           # 0 = crisp cut-out edges … 100 = very soft transitions
+    # 3D Smart only
+    scene: str = "auto"          # auto, landscape, subject, indoor, general
+    subject: int = 50            # 0 … 100: how much the main subject pops out
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -86,6 +95,8 @@ class Settings:
                     setattr(s, k, type(getattr(s, k))(v))
                 except (TypeError, ValueError):
                     pass
+        if s.depth_method == DEPTH_PERSPECTIVE:
+            s.depth_method = DEPTH_SMART
         return s
 
 
@@ -226,24 +237,29 @@ def dilate_edges(depth: np.ndarray, amount: float = 0.005) -> np.ndarray:
     return cv2.GaussianBlur(d, (0, 0), r * 0.5)
 
 
-def perspective_depth(img: np.ndarray) -> np.ndarray:
-    """Fast depth approximation without AI (at working resolution).
+def shape_depth(d: np.ndarray, emphasis: int = 0, layering: int = 0, softness: int = 0) -> np.ndarray:
+    """3D effect: reshape a depth map (1 = near).
 
-    Assumptions: the bottom of the picture is nearer than the top (ground/horizon),
-    the center is often the subject, and detailed/high-contrast areas tend to be in front.
+    emphasis  -100 … +100: where the depth differences are – in the background (−) or in the
+              foreground (+); applied as a gamma curve.
+    layering  0 … 100: S-curve around the median – near and far parts separate into clearly
+              distinct layers (pop-up book look).
+    softness  0 … 100: blur of the depth map – soft transitions instead of crisp cut-out edges.
     """
-    work, _ = _work_image(img)
-    h, w = work.shape[:2]
-    ramp = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None].repeat(w, axis=1) ** 1.3
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    center = np.exp(-(((xx - w / 2) / (0.45 * w)) ** 2 + ((yy - h * 0.55) / (0.5 * h)) ** 2))
-    gray = cv2.cvtColor(work, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
-    detail = np.abs(gray - cv2.GaussianBlur(gray, (0, 0), w / 30.0))
-    detail = cv2.GaussianBlur(detail, (0, 0), w / 25.0)
-    detail = normalize_depth(detail, 5, 95)
-    d = 0.6 * ramp + 0.25 * center + 0.15 * detail
-    d = normalize_depth(d, 1, 99)
-    return refine_depth(d, work)
+    d = np.clip(d.astype(np.float32), 0, 1)
+    if emphasis:
+        d = d ** float(2.0 ** (emphasis / 50.0))
+    if layering > 0:
+        # blend towards an S-curve around the median: near and far parts drift apart
+        a = layering / 100.0
+        m = float(np.median(d))
+        g = 6.0 + 6.0 * a
+        lo, hi = 1 / (1 + np.exp(g * m)), 1 / (1 + np.exp(-g * (1 - m)))
+        sig = ((1 / (1 + np.exp(-g * (d - m)))) - lo) / (hi - lo + 1e-6)
+        d = (1 - a) * d + a * sig
+    if softness > 0:
+        d = cv2.GaussianBlur(d, (0, 0), max(0.3, softness / 100.0 * d.shape[1] / 50.0))
+    return np.clip(d, 0, 1).astype(np.float32)
 
 
 class DepthSmoother:
@@ -408,6 +424,8 @@ class FrameProcessor:
         self.out_size = out_size
         self.ai = ai
         self.smoother = DepthSmoother() if temporal else None
+        from .depth_smart import SmartState
+        self.smart_state = SmartState() if temporal else None
 
     # -- Steps ------------------------------------------------------------
     @property
@@ -424,18 +442,37 @@ class FrameProcessor:
             return resize_to(l, self.out_size), resize_to(r, self.out_size)
         return resize_to(frame, self.out_size)
 
-    def compute_depth(self, img: np.ndarray) -> np.ndarray | None:
-        """Depth map at working resolution (None for stereo/classic)."""
+    @property
+    def method(self) -> str:
+        """The depth method that is really used (3D Smart if a 3D Deep model is missing)."""
+        m = self.s.depth_method
+        if m == DEPTH_PERSPECTIVE or (m in AI_METHODS and self.ai is None):
+            return DEPTH_SMART
+        return m
+
+    def raw_depth(self, img: np.ndarray) -> np.ndarray | None:
+        """Depth map at working resolution before the 3D effect is applied
+        (None for stereo sources and the classic offset)."""
         if self.is_stereo or self.s.depth_method == DEPTH_CLASSIC:
             return None
-        if self.s.depth_method in AI_METHODS and self.ai is not None:
-            work, _ = _work_image(img)
+        work, _ = _work_image(img)
+        if self.method in AI_METHODS:
             raw = self.ai.estimate(work)
-            d = refine_depth(normalize_depth(raw), work, sharp=getattr(self.ai, "sharp", False))
-            d = dilate_edges(d)
-        else:
-            d = perspective_depth(img)
-        if self.smoother is not None:
+            return refine_depth(normalize_depth(raw), work, sharp=getattr(self.ai, "sharp", False))
+        from .depth_smart import smart_depth
+        return smart_depth(work, self.s.scene, self.s.subject / 100.0, self.smart_state)
+
+    def finish_depth(self, raw: np.ndarray | None) -> np.ndarray | None:
+        """Apply the 3D effect settings and keep object edges together."""
+        if raw is None:
+            return None
+        d = shape_depth(raw, self.s.emphasis, self.s.layering, self.s.softness)
+        return dilate_edges(d)
+
+    def compute_depth(self, img: np.ndarray) -> np.ndarray | None:
+        """Finished depth map at working resolution (None for stereo/classic)."""
+        d = self.finish_depth(self.raw_depth(img))
+        if d is not None and self.smoother is not None:
             d = self.smoother.apply(d, img)
         return d
 
