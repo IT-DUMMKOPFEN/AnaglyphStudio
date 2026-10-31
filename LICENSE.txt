@@ -29,4 +29,8 @@ This program uses the following software, which is subject to its own licenses:
   - MiDaS depth model (Intel ISL) .. MIT              https://github.com/isl-org/MiDaS
   - Depth Anything V2 Small ........ Apache 2.0       https://github.com/DepthAnything/Depth-Anything-V2
     (ONNX export by fabio-sim) ..... Apache 2.0       https://github.com/fabio-sim/Depth-Anything-ONNX
+  - Built-in 3D Smart network ...... own model by IT-DUMMKÖPFEN, trained by distillation
+    from Depth Anything V2 Small on images of the COCO 2017 dataset
+    (images: Flickr terms of use, annotations CC BY 4.0, https://cocodataset.org);
+    encoder initialised with MobileNetV3 ImageNet weights from torchvision (BSD)
 The source code of these components is available from the respective projects.

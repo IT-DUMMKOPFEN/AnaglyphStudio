@@ -26,8 +26,8 @@ Ready-to-run programs are available on the [Releases page](../../releases/latest
 - Four methods for regular 2D material:
   - **3D Deep** – AI depth estimation with Depth Anything V2: crisp edges, hair, leaves, thin structures
   - **3D Deep Fast** – smaller AI model (MiDaS), several times faster without a graphics card
-  - **3D Smart** – no AI, no download: combines ground plane, sky, focus, subject, detail and haze cues,
-    with automatic scene recognition (landscape, subject/close-up, indoor) – fast enough for videos
+  - **3D Smart** – no download: a small built-in depth network (about 4 MB) that learned from 3D Deep
+    (distillation on about 12,000 photos) – fast enough for videos, also on computers without a graphics card
   - **Classic offset** – the well-known Photoshop/GIMP method (shifting a color channel)
 - Edge-aware view synthesis: object edges stay with the object, stretching moves into the background.
 - Existing 3D material: **side-by-side**, **side-by-side crossed** and **over/under**.
@@ -35,7 +35,7 @@ Ready-to-run programs are available on the [Releases page](../../releases/latest
   **half side-by-side** and **half over/under for 3D TVs**.
 - **Depth (offset)** and **screen plane** freely adjustable, swap eyes, automatic edge cropping.
 - **3D effect** for all depth methods: depth emphasis (foreground ↔ background), layering (natural ↔ pop-up
-  layers), edge softness; for 3D Smart also scene type and subject pop-out.
+  layers), edge softness; for 3D Smart also subject pop-out.
 - **Preview** as 3D, depth map or original – four frames of a video or **any position** via slider.
 - **Convert only a part** of a video (start and end time).
 - **Batch conversion** of many files and folders with the same settings.
@@ -109,11 +109,13 @@ main.py                     start file
 anaglyph_studio/
   engine.py                 depth, views, 3D formats, anaglyph color mixing (no UI)
   depth_ai.py               3D Deep models (ONNX, graphics card with fallback)
+  depth_smart.py            3D Smart: built-in depth network, classical depth cues as fallback
   media.py                  reading, FFmpeg encoding, hardware encoders, parts, audio, frame rate
   gui/                      user interface (PySide6): window, preview, batch, help, info, self-test
-  assets/                   icons (PNG, ICO, ICNS)
+  assets/                   icons (PNG, ICO, ICNS) and the 3D Smart network (smart_depth.onnx)
 installer/                  Windows setup (Inno Setup) and Linux AppImage files
 tools/make_icon.py          recreates the icons
+tools/train_smart.py        trains the 3D Smart network (workflow “Train 3D Smart model”)
 build.py                    PyInstaller build
 ```
 

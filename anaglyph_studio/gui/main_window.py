@@ -38,6 +38,12 @@ METHOD_ITEMS = [
     ("3D Deep Fast – quicker (AI)", DEPTH_AI_FAST),
     ("Classic offset – like Photoshop", DEPTH_CLASSIC),
 ]
+def _smart_net_ok():
+    """True if the built-in 3D Smart network is available."""
+    from .. import depth_smart
+    return depth_smart.smart_net() is not None
+
+
 SCENE_ITEMS = [
     ("Auto – recognize the scene", "auto"),
     ("Landscape & outdoors", "landscape"),
@@ -677,8 +683,11 @@ class MainWindow(QMainWindow):
             for wdg in self.effect_widgets:
                 wdg.setEnabled(has_map)
             smart = has_map and method == DEPTH_SMART
-            for wdg in (self.lbl_scene, self.cb_scene, self.lbl_subject, self.sl_subject):
+            for wdg in (self.lbl_subject, self.sl_subject):
                 wdg.setVisible(smart)
+            # the scene choice only matters for the classical fallback (built-in network missing)
+            for wdg in (self.lbl_scene, self.cb_scene):
+                wdg.setVisible(smart and not _smart_net_ok())
             self.lbl_effect_hint.setText(
                 "Tip: check the effect with the “Depth map” view (bright = near)." if has_map else
                 "The 3D effect needs a depth map – not available for the classic offset and 3D sources.")

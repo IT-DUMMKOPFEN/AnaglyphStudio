@@ -143,9 +143,11 @@ def run_selftest(app, icon, outdir: str) -> int:
         raw = base.raw_depth(still)
         t_smart = (time.time() - t0) * 1000
         d0 = base.finish_depth(raw)
+        from .. import depth_smart
+        net = depth_smart.smart_net()
+        check(net is not None, "Built-in 3D Smart network loaded")
         diffs = []
-        for kw in (dict(emphasis=80), dict(layering=80), dict(softness=90), dict(subject=100),
-                   dict(scene="landscape")):
+        for kw in (dict(emphasis=80), dict(layering=80), dict(softness=90), dict(subject=100)):
             p = FrameProcessor(Settings(depth_method="smart", **kw), (still.shape[1], still.shape[0]))
             diffs.append(float(np.abs(p.finish_depth(p.raw_depth(still)) - d0).mean()))
         check(raw is not None and all(x > 0.002 for x in diffs),
@@ -223,7 +225,8 @@ def run_selftest(app, icon, outdir: str) -> int:
                 b.click()
         _wait(app, lambda: False, 0.4)
         _wait(app, ready, 300)
-        check(win.cb_scene.isVisible() and win.sl_subject.isVisible(), "3D Smart shows scene and subject settings")
+        check(win.sl_subject.isVisible() and not win.cb_scene.isVisible(),
+              "3D Smart shows the subject setting (scene only without the network)")
         win.sidebar_inner.parentWidget().parentWidget().verticalScrollBar().setValue(
             win.effect_card.y() - 10)
         shot("smart_depthmap")

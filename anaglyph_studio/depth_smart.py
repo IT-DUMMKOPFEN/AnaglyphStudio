@@ -1,7 +1,14 @@
-"""3D Smart: depth estimation without AI and without any download.
+"""3D Smart: depth estimation without any download.
 
-The depth is combined from classical monocular depth cues, each of which
-describes how near a part of the picture probably is (1 = near, 0 = far):
+Main path: a small built-in depth network (assets/smart_depth.onnx, about 1 million
+parameters, MobileNetV3-small encoder + FPN decoder). It was trained by distillation:
+the large Depth Anything V2 model ("3D Deep") produced depth maps for about 12,000
+photos (COCO 2017), and the small network learned to reproduce them. The training
+script is tools/train_smart.py, the training runs as GitHub workflow train-smart.yml.
+
+Fallback (network file missing or not loadable): the depth is combined from classical
+monocular depth cues, each of which describes how near a part of the picture probably
+is (1 = near, 0 = far):
 
   * ground plane: below the horizon, things further down are nearer
   * sky: smooth, bright or bluish area connected to the top edge = farthest
@@ -12,14 +19,13 @@ describes how near a part of the picture probably is (1 = near, 0 = far):
   * haze: distant landscape parts lose contrast and turn bluish (dark channel prior)
 
 How strongly each cue counts depends on the scene type. "Auto" recognises the scene
-(sky visible → landscape, strong background blur → subject/close-up, little blur and no
-sky → indoor) and blends the matching weightings softly, so videos do not jump between
-profiles. The result is snapped to the object edges of the picture with a guided filter.
-
-All cues are calculated at a small size (about 320 pixels wide), which keeps the method
-fast enough for videos.
+and blends the matching weightings softly, so videos do not jump between profiles.
+Both paths snap the result to the object edges of the picture with a guided filter.
 """
 from __future__ import annotations
+
+import threading
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -192,9 +198,86 @@ class SmartState:
         return self.weights
 
 
+# ---------------------------------------------------------------------------
+# Built-in depth network (trained by distillation from Depth Anything V2)
+# ---------------------------------------------------------------------------
+MODEL_FILE = Path(__file__).resolve().parent / "assets" / "smart_depth.onnx"
+_MEAN = np.array([0.485, 0.456, 0.406], np.float32)
+_STD = np.array([0.229, 0.224, 0.225], np.float32)
+_net = None
+_net_failed = False
+_net_lock = threading.Lock()
+
+
+class _SmartNet:
+    def __init__(self, path: Path):
+        import onnxruntime as ort
+        opts = ort.SessionOptions()
+        opts.log_severity_level = 3
+        self.session = ort.InferenceSession(str(path), sess_options=opts, providers=["CPUExecutionProvider"])
+        self.input = self.session.get_inputs()[0].name
+        self.lock = threading.Lock()
+
+    def __call__(self, bgr: np.ndarray, long_side: int = 384) -> np.ndarray:
+        h, w = bgr.shape[:2]
+        s = long_side / float(max(h, w))
+        nh = max(32, int(round(h * s / 32)) * 32)
+        nw = max(32, int(round(w * s / 32)) * 32)
+        x = cv2.resize(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), (nw, nh), interpolation=cv2.INTER_AREA)
+        x = ((x.astype(np.float32) / 255.0 - _MEAN) / _STD).transpose(2, 0, 1)[None]
+        with self.lock:
+            out = self.session.run(None, {self.input: np.ascontiguousarray(x)})[0][0]
+        return cv2.resize(out.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR)
+
+
+def smart_net():
+    """The built-in network, or None if it is missing (then the classical cues are used)."""
+    global _net, _net_failed
+    with _net_lock:
+        if _net is None and not _net_failed:
+            try:
+                if MODEL_FILE.is_file():
+                    _net = _SmartNet(MODEL_FILE)
+                else:
+                    _net_failed = True
+            except Exception:  # noqa: BLE001
+                _net_failed = True
+        return _net
+
+
+def net_depth(img: np.ndarray) -> np.ndarray | None:
+    net = smart_net()
+    if net is None:
+        return None
+    d = _norm(net(img), 1, 99)
+    guide = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)[..., 0].astype(np.float32) / 255.0
+    d = _box_guided(guide, d, max(1, img.shape[1] // 160), 1e-3)
+    return np.clip(d, 0, 1).astype(np.float32)
+
+
 def smart_depth(img: np.ndarray, scene: str = SCENE_AUTO, subject: float = 0.5,
                 state: SmartState | None = None) -> np.ndarray:
-    """Depth map (1 = near) in the size of img. subject (0…1) = how much the main subject pops out."""
+    """Depth map (1 = near) in the size of img.
+
+    Uses the built-in depth network when available, otherwise the classical cues.
+    subject (0…1) = how much the main subject pops out."""
+    d = net_depth(img)
+    if d is not None:
+        k = float(np.clip(subject, 0, 1)) * 2 - 1
+        if abs(k) > 0.01:
+            # subject pop-out: emphasise what stands out from the picture border
+            sw = min(img.shape[1], _CUE_WIDTH)
+            small = cv2.resize(img, (sw, max(8, int(round(img.shape[0] * sw / img.shape[1])))),
+                               interpolation=cv2.INTER_AREA)
+            sub = cv2.resize(subject_cue(small), (img.shape[1], img.shape[0]))
+            d = np.clip(d + 0.35 * k * (sub - 0.5) * d, 0, 1)
+        return d.astype(np.float32)
+    return classic_depth(img, scene, subject, state)
+
+
+def classic_depth(img: np.ndarray, scene: str = SCENE_AUTO, subject: float = 0.5,
+                  state: SmartState | None = None) -> np.ndarray:
+    """Depth map from the classical cues only (fallback without the built-in network)."""
     h, w = img.shape[:2]
     sw = min(w, _CUE_WIDTH)
     small = cv2.resize(img, (sw, max(8, int(round(h * sw / w)))), interpolation=cv2.INTER_AREA) \
