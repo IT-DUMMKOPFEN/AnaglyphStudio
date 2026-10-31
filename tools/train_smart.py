@@ -339,8 +339,7 @@ def cmd_train(a):
             for k in range(0, len(val), 32):
                 x, y = batch(val[k:k + 32], train=False)
                 p = model(x)
-                yt = norm_target(y)
-                losses.append(float((ssi_align(p, yt) - yt).abs().mean()))
+                losses.append(float((norm_target(p) - norm_target(y)).abs().mean()))
                 for j in range(len(p)):
                     sp.append(spearman(p[j].numpy(), y[j].numpy()))
         model.train()
@@ -361,8 +360,9 @@ def cmd_train(a):
                 g["lr"] = lr
             x, y = batch(perm[k:k + a.batch])
             p = model(x)
-            yt = norm_target(y)
-            r = ssi_align(p, yt) - yt
+            # scale- and shift-invariant loss (MiDaS): prediction and target are both normalised
+            # by median and mean absolute deviation – numerically stable, keeps the sign
+            r = norm_target(p) - norm_target(y)
             loss = r.abs().mean() + a.grad_w * grad_loss(r)
             opt.zero_grad()
             loss.backward()
