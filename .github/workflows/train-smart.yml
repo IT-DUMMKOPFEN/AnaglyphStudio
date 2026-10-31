@@ -1,0 +1,114 @@
+# Trains the built-in 3D Smart depth model (distillation from Depth Anything V2).
+# Start: "Actions" tab → "Train 3D Smart model" → "Run workflow".
+# The finished model and a report are pushed to the branch "smart-model".
+name: Train 3D Smart model
+
+on:
+  workflow_dispatch:
+    inputs:
+      quick:
+        description: "Quick test run (few images, few minutes)"
+        type: boolean
+        default: false
+      minutes:
+        description: "Training time in minutes"
+        default: "280"
+
+env:
+  QUICK: ${{ inputs.quick }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install opencv-python-headless numpy
+      - name: Download and prepare training images (COCO 2017)
+        run: |
+          if [ "$QUICK" = "true" ]; then
+            python tools/train_smart.py prepare --out data --shards 6 --test-images 0 --limit 600
+          else
+            python tools/train_smart.py prepare --out data --shards 6 --test-images 7500
+          fi
+          echo images > data/marker.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: images
+          path: data/
+          retention-days: 3
+
+  teacher:
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install opencv-python-headless numpy onnxruntime
+      - uses: actions/download-artifact@v4
+        with:
+          name: images
+          path: data
+      - name: Depth maps from the teacher (Depth Anything V2)
+        run: |
+          python tools/train_smart.py teacher --data data --shard ${{ matrix.shard }} $([ "$QUICK" = "true" ] && echo "--limit 100")
+          echo depth > data/marker_${{ matrix.shard }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: depth-${{ matrix.shard }}
+          path: |
+            data/depth${{ matrix.shard }}/
+            data/marker_${{ matrix.shard }}.txt
+          retention-days: 3
+
+  train:
+    needs: teacher
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PyTorch (CPU) and tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install opencv-python-headless numpy onnx onnxscript onnxruntime scikit-image scikit-learn pooch
+      - uses: actions/download-artifact@v4
+        with:
+          name: images
+          path: data
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: depth-*
+          path: data
+          merge-multiple: true
+      - name: Train the student network
+        run: |
+          ls data | head -20
+          MIN="${{ inputs.minutes }}"
+          [ "$QUICK" = "true" ] && MIN=6
+          python tools/train_smart.py train --data data --out model --minutes "$MIN"
+      - name: Publish model (branch smart-model)
+        if: always()
+        run: |
+          mkdir -p pub
+          cp model/* pub/ 2>/dev/null || true
+          cd pub
+          git init -q
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git checkout -q -b smart-model
+          git add -A
+          git commit -q -m "3D Smart model (quick=$QUICK)" || exit 0
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" smart-model
