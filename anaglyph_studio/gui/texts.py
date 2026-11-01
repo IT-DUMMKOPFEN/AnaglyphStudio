@@ -34,8 +34,9 @@ and overlay them.</p>
  <li><b>Classic offset</b>: just like in Photoshop or GIMP. The image is duplicated, one copy is shown only in the red
  channel, the other only in the cyan channel, and they are shifted horizontally. The whole picture then floats as
  <i>one</i> plane behind or in front of the screen – nice, but without real depth layering.</li>
- <li><b>3D Smart</b> (no download, no AI): the program combines several classical depth cues that our eyes and
- painters also use – see below. Fast enough for videos and much better than a simple top-to-bottom gradient.</li>
+ <li><b>3D Smart</b> (built in, no download): a small neural network of only about 4&nbsp;MB that is part of the
+ program. It learned its depth from 3D Deep (see below). Fast enough for videos – also on computers without a
+ graphics card.</li>
  <li><b>3D Deep</b>: a neural network (Depth Anything V2) estimates how far away every pixel is – even hair,
  leaves and thin structures. This gives by far the most convincing depth from 2D material.</li>
  <li><b>3D Deep Fast</b>: an older, smaller network (MiDaS). Less detailed, but several times faster on computers
@@ -45,24 +46,24 @@ and overlay them.</p>
 slightly grows the foreground at depth edges before the views are created. This keeps the edge of an object together with the object and moves the
 unavoidable stretching into the (usually blurry) background, where it is hardly visible.</p>
 
-<h3>How 3D Smart finds the depth</h3>
+<h3>How 3D Smart learned its depth</h3>
+<p>3D Smart uses a small depth network developed for {APP_NAME} (about one million parameters, MobileNetV3
+encoder). It was trained by <i>distillation</i>: the large Depth Anything V2 model (3D Deep) calculated the depth
+of about 12,500 very different photos, and the small network learned to reproduce these depth maps – including
+the typical depth relations of people, rooms, landscapes and objects. The result is built into the program,
+so nothing has to be downloaded.</p>
 <table>
-<tr><th>Cue</th><th>Idea</th></tr>
-<tr><td>Ground plane</td><td>Below the horizon, things further down in the picture are nearer. The horizon is estimated
- from the sky.</td></tr>
-<tr><td>Sky</td><td>A smooth, bright or bluish area that touches the top edge is the farthest part.</td></tr>
-<tr><td>Focus</td><td>Sharp areas are nearer than blurred ones – very effective for photos with a blurred background.</td></tr>
-<tr><td>Subject</td><td>Areas that clearly stand out from the colors at the picture border are usually the main subject
- in front.</td></tr>
-<tr><td>Detail</td><td>Fine textures tend to be nearer.</td></tr>
-<tr><td>Haze</td><td>Distant parts of a landscape lose contrast and turn bluish (atmospheric perspective).</td></tr>
+<tr><th>Method</th><th>Agreement with 3D Deep</th><th>Size</th></tr>
+<tr><td>3D Smart (1.4)</td><td>0.83</td><td>4 MB, built in</td></tr>
+<tr><td>3D Deep Fast</td><td>0.72</td><td>66 MB download</td></tr>
+<tr><td>3D Smart (1.3, classical cues only)</td><td>0.68</td><td>–</td></tr>
 </table>
-<p>How strongly each cue counts depends on the <b>scene</b>. <i>Auto</i> recognizes it by itself (sky visible →
-landscape, strongly blurred background → subject/close-up, little blur and no sky → indoor) and blends the profiles
-smoothly, so videos do not jump. Finally the depth is snapped to the object edges of the picture.
-In our tests with 8 very different photos, 3D Smart matched the depth of the AI noticeably better than the former
-“Perspective” method (0.68 instead of 0.55 on a scale where 1.0 is perfect) – close to 3D Deep Fast (0.72).
-For difficult pictures (night scenes, close-ups of faces) the AI is still clearly better.</p>
+<p>Agreement measured with 9 very different test photos (landscape, night, portrait, macro, indoor, sports …)
+on a scale where 1.0 means the same depth order as 3D Deep. On our hockey test picture 3D Smart reaches 0.95
+(3D Deep Fast 0.96, previous 3D Smart 0.41). 3D Deep remains the most detailed method, especially for hair and fine
+structures.</p>
+<p>Should the network ever be missing, 3D Smart automatically falls back to classical depth cues (ground plane, sky,
+focus, main subject, detail, haze) – you can then choose the type of <b>scene</b> to help it.</p>
 
 <h3>3D formats</h3>
 <p>The two calculated views can be saved in different ways:</p>
@@ -118,7 +119,7 @@ HELP_PROGRAM = f"""
 <tr><td>Convert only a part</td><td>For videos: set start and end time (hours:minutes:seconds). The buttons
  <i>Set start</i> / <i>Set end</i> take the time from the preview slider. Ideal for a quick test before converting
  a long film. The preview then shows four frames from this part.</td></tr>
-<tr><td>3D method</td><td>3D Smart (no download), 3D Deep, 3D Deep Fast or Classic offset (see “3D basics”).
+<tr><td>3D method</td><td>3D Smart (built in, no download), 3D Deep, 3D Deep Fast or Classic offset (see “3D basics”).
  2D sources only.</td></tr>
 <tr><td>Depth (offset)</td><td>Maximum offset as a percentage of the image width. This makes the preview look exactly
  like the finished video, whatever the resolution. Recommended: 1.5 – 3&nbsp;%. Too much causes double images and
@@ -159,8 +160,8 @@ HELP_PROGRAM = f"""
 3D Deep and 3D Deep Fast. The <b>Depth map</b> view shows the effect directly (bright = near).</p>
 <table>
 <tr><th>Setting</th><th>Meaning</th></tr>
-<tr><td>Scene (3D Smart)</td><td>Auto, Landscape &amp; outdoors, Subject &amp; close-up, Indoor &amp; rooms or Mixed.
- If Auto guesses wrong, choosing the scene by hand often improves the result a lot.</td></tr>
+<tr><td>Scene (3D Smart)</td><td>Only shown if the built-in network is missing and 3D Smart uses the classical
+ depth cues: Auto, Landscape &amp; outdoors, Subject &amp; close-up, Indoor &amp; rooms or Mixed.</td></tr>
 <tr><td>Subject pop-out (3D Smart)</td><td>How much the main subject stands out in front of the background.</td></tr>
 <tr><td>Depth emphasis</td><td>Where the depth differences are: <b>+</b> spreads the near objects in the foreground
  (faces, objects get more volume), <b>−</b> spreads the background (landscapes get more distance).</td></tr>
@@ -324,6 +325,7 @@ Input formats are MP4, MOV, MKV and AVI. The frame rate always matches the sourc
 <tr><td>ONNX Runtime</td><td>MIT</td></tr>
 <tr><td>Depth Anything V2 Small (3D Deep), ONNX export by fabio-sim</td><td>Apache 2.0</td></tr>
 <tr><td>MiDaS v2.1 small (3D Deep Fast, Intel ISL)</td><td>MIT</td></tr>
+<tr><td>3D Smart network (own model, distilled from Depth Anything V2 on COCO 2017 images)</td><td>IT-DUMMKÖPFEN</td></tr>
 </table>
 <p class="muted">These components are subject to their own licenses. Source code is available from the
 respective projects.</p>

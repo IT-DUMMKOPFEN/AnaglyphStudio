@@ -21,7 +21,7 @@ SOURCE_OU = "ou"            # over/under, top = left
 STEREO_SOURCES = (SOURCE_SBS, SOURCE_SBS_CROSS, SOURCE_OU)
 
 DEPTH_CLASSIC = "classic"          # constant offset (Photoshop/GIMP method)
-DEPTH_SMART = "smart"              # 3D Smart: depth from classical cues, no AI, no download
+DEPTH_SMART = "smart"              # 3D Smart: built-in small depth network, no download
 DEPTH_PERSPECTIVE = "perspective"  # older name, now handled as 3D Smart
 DEPTH_AI = "ai"                    # 3D Deep: AI depth estimation (Depth Anything V2)
 DEPTH_AI_FAST = "ai_fast"          # 3D Deep Fast: AI depth estimation (MiDaS v2.1 small)
