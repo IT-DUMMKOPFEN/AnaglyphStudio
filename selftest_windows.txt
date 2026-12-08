@@ -1,0 +1,30 @@
+Anaglyph Studio 1.4.0 – self-test
+System: Windows-2025Server-10.0.26100-SP0 / AMD64 / Python 3.12.10
+FFmpeg: D:\a\AnaglyphStudio\AnaglyphStudio\dist\Anaglyph Studio\_internal\imageio_ffmpeg\binaries\ffmpeg-win-x86_64-v9.0.2.exe
+Test media created: OK
+Graphics card backend: DirectML (graphics card)
+Hardware encoders: none
+Model Depth Anything V2 Small: loaded in 3.9 s on processor (CPU), 383 ms per frame: OK
+Model MiDaS v2.1 small: loaded in 0.9 s on processor (CPU), 28 ms per frame: OK
+Input: 640x360, 30000/1001 fps, audio=True
+Video h264/mp4 ai anaglyph: 1280x720, 30000/1001 fps, 1.97 s, audio=True, encoder=software, 22.7 s -> OK
+Video h265/mkv ai_fast sbs: 2560x720, 30000/1001 fps, 1.97 s, audio=True, encoder=software, 4.9 s -> OK
+Video prores/mov smart hsbs: 1280x720, 30000/1001 fps, 1.97 s, audio=True, encoder=software, 3.1 s -> OK
+Video h264/mkv smart hou trimmed: 1280x720, 30000/1001 fps, 1.02 s, audio=True, encoder=software, 1.5 s -> OK
+Built-in 3D Smart network loaded: OK
+3D Smart depth (16 ms) and effect settings change the depth (0.183, 0.139, 0.020, 0.036): OK
+Image converted: OK
+Batch conversion of 2 files: OK
+Window with image preview: OK
+Sidebar fits without cutting off (285 <= 390 px): OK
+Window with video preview (4 frames): OK
+3D Smart shows the subject setting (scene only without the network): OK
+Free preview position (single frame): OK
+Part of the video in the window: OK
+Side-by-side preview: OK
+Help and Info windows: OK
+Batch window: OK
+Presets save/load/delete: OK
+Reset to defaults: OK
+Theme switch light/dark: OK
+RESULT: OK

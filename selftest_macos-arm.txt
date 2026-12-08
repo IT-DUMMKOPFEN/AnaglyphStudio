@@ -1,0 +1,30 @@
+Anaglyph Studio 1.4.0 – self-test
+System: macOS-26.7.2-arm64-arm-64bit / arm64 / Python 3.12.10
+FFmpeg: /Users/runner/work/AnaglyphStudio/AnaglyphStudio/dist/Anaglyph Studio.app/Contents/Frameworks/imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v9.0
+Test media created: OK
+Graphics card backend: Core ML (Apple GPU / Neural Engine)
+Hardware encoders: h264=h264_videotoolbox, h265=hevc_videotoolbox
+Model Depth Anything V2 Small: loaded in 8.7 s on processor (CPU), 956 ms per frame: OK
+Model MiDaS v2.1 small: loaded in 1.4 s on Core ML (Apple GPU / Neural Engine), 59 ms per frame: OK
+Input: 640x360, 30000/1001 fps, audio=True
+Video h264/mp4 ai anaglyph: 1280x720, 30000/1001 fps, 1.97 s, audio=True, encoder=h264_videotoolbox, 62.1 s -> OK
+Video h265/mkv ai_fast sbs: 2560x720, 30000/1001 fps, 1.97 s, audio=True, encoder=hevc_videotoolbox, 3.8 s -> OK
+Video prores/mov smart hsbs: 1280x720, 30000/1001 fps, 1.97 s, audio=True, encoder=software, 3.0 s -> OK
+Video h264/mkv smart hou trimmed: 1280x720, 30000/1001 fps, 1.02 s, audio=True, encoder=h264_videotoolbox, 1.6 s -> OK
+Built-in 3D Smart network loaded: OK
+3D Smart depth (27 ms) and effect settings change the depth (0.178, 0.141, 0.020, 0.035): OK
+Image converted: OK
+Batch conversion of 2 files: OK
+Window with image preview: OK
+Sidebar fits without cutting off (303 <= 390 px): OK
+Window with video preview (4 frames): OK
+3D Smart shows the subject setting (scene only without the network): OK
+Free preview position (single frame): OK
+Part of the video in the window: OK
+Side-by-side preview: OK
+Help and Info windows: OK
+Batch window: OK
+Presets save/load/delete: OK
+Reset to defaults: OK
+Theme switch light/dark: OK
+RESULT: OK
